@@ -168,10 +168,24 @@ def save(c, t, d, id=None):
 
 def init():
     c = db(); c.execute(SCH)
+    # Migration sans perte : ajoute les options aux eleves deja existants.
+    c.execute("ALTER TABLE eleves ADD COLUMN IF NOT EXISTS options JSONB DEFAULT '{}'::jsonb")
+    c.execute("UPDATE eleves SET options='{}'::jsonb WHERE options IS NULL")
     # Migration sans perte : l'ancien total etait mensualite x 12 x nombre d'enfants.
     c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS total_annuel DOUBLE PRECISION")
     c.execute("UPDATE familles SET total_annuel=COALESCE(mensualite,0)*12*GREATEST(COALESCE(nb_enfants,1),1) WHERE total_annuel IS NULL")
     c.execute("UPDATE familles SET mensualite=total_annuel/12 WHERE total_annuel IS NOT NULL")
+    # Configuration initiale : classes et option Cantine, sans doublons.
+    for nom in CL:
+        cle = slug(nom)
+        c.execute(
+            "INSERT INTO parametres_scolaires(type,nom,cle,actif) VALUES('classe',?,?,1) "
+            "ON CONFLICT(cle) DO NOTHING", (nom, cle)
+        )
+    c.execute(
+        "INSERT INTO parametres_scolaires(type,nom,cle,actif) VALUES('option','Cantine','cantine',1) "
+        "ON CONFLICT(cle) DO NOTHING"
+    )
     # Chaque famille existante conserve son responsable actuel comme payeur principal.
     c.execute("""INSERT INTO payeurs(code,nom,prenom,jour,mode,principal)
                  SELECT f.code,f.nom,f.prenom,f.jour,f.mode,1 FROM familles f
@@ -252,6 +266,42 @@ class H(BaseHTTPRequestHandler):
             if len(str(b.get('nouveau', ''))) < 6: raise ValueError('6 caracteres minimum')
             c.execute('UPDATE acces SET pw=?,defaut=0 WHERE id=?', (hp(b['nouveau']), u['id'])); return s.out(200, {'ok': 1})
         if u['role'] != 'admin': return s.out(403, {'error': 'Reserve a l\'administrateur'})
+        # Configuration des classes et options des eleves.
+        if p == ['configuration'] and m == 'GET':
+            classes = [dict(x) for x in c.execute(
+                "SELECT id,nom FROM parametres_scolaires WHERE type='classe' AND actif=1 ORDER BY id"
+            ).fetchall()]
+            options = [dict(x) for x in c.execute(
+                "SELECT id,nom,cle FROM parametres_scolaires WHERE type='option' AND actif=1 ORDER BY id"
+            ).fetchall()]
+            return s.out(200, {'classes': classes, 'options': options})
+
+        if len(p) == 2 and p[0] == 'configuration' and p[1] in ('classes', 'options') and m == 'POST':
+            nom = str(b.get('nom', '')).strip()
+            if not nom:
+                raise ValueError('Le nom est obligatoire')
+            if len(nom) > 60:
+                raise ValueError('Le nom est trop long (60 caracteres maximum)')
+            typ = 'classe' if p[1] == 'classes' else 'option'
+            cle = slug(nom)
+            if not cle:
+                raise ValueError('Nom invalide')
+            if c.execute("SELECT 1 FROM parametres_scolaires WHERE cle=? AND actif=1", (cle,)).fetchone():
+                raise ValueError('Cette classe ou option existe deja')
+            c.execute(
+                "INSERT INTO parametres_scolaires(type,nom,cle,actif) VALUES(?,?,?,1)",
+                (typ, nom, cle)
+            )
+            return s.out(200, {'ok': 1})
+
+        if len(p) == 2 and p[0] == 'configuration' and m == 'DELETE':
+            try:
+                config_id = int(p[1])
+            except ValueError:
+                raise ValueError('Identifiant de configuration invalide')
+            c.execute("UPDATE parametres_scolaires SET actif=0 WHERE id=?", (config_id,))
+            return s.out(200, {'ok': 1})
+
         t = p[0]
         if t not in COLS: return s.out(404, {'error': 'introuvable'})
         if m == 'GET':
