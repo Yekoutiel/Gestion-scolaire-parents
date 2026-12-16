@@ -1,0 +1,7 @@
+APPLICATION SCOLARITE
+1. Installer Python 3 (python.org) - rien d'autre a installer.
+2. Dans ce dossier :  python3 serveur.py            (Windows : py serveur.py)
+   Pour ouvrir a tout le reseau de l'ecole : python3 serveur.py 8000 0.0.0.0
+3. Ouvrir http://localhost:8000
+4. Connexion initiale : admin / admin1234  -> a changer (bouton "Mon mot de passe").
+Donnees : fichier scolarite.db (a sauvegarder). seed.json = donnees initiales du fichier Excel (chargees une seule fois).
