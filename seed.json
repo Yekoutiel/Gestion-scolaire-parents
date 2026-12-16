@@ -1,0 +1,150 @@
+{
+ "familles": [
+  {
+   "code": "F001",
+   "nom": "Avital",
+   "prenom": "PENYA",
+   "nb_enfants": 3,
+   "mensualite": 250,
+   "jour": 5,
+   "mode": "Virement bancaire"
+  },
+  {
+   "code": "F002",
+   "nom": "Yékoutiel",
+   "prenom": "PARDO",
+   "nb_enfants": 2,
+   "mensualite": 780,
+   "jour": 15,
+   "mode": "Prélèvement automatique"
+  },
+  {
+   "code": "F003",
+   "nom": "Yossef",
+   "prenom": "PARDO",
+   "nb_enfants": 2,
+   "mensualite": 335,
+   "jour": 30,
+   "mode": "Carte bancaire"
+  },
+  {
+   "code": "F004",
+   "nom": "Tirtsa",
+   "prenom": "DAVID",
+   "nb_enfants": 5,
+   "mensualite": 1220,
+   "jour": 10,
+   "mode": "Chèque"
+  },
+  {
+   "code": "F005",
+   "nom": "Yair",
+   "prenom": "MIRE",
+   "nb_enfants": 6,
+   "mensualite": 1440,
+   "jour": 5,
+   "mode": "Espèces"
+  },
+  {
+   "code": "F006",
+   "nom": "Binyamin",
+   "prenom": "BELES",
+   "nb_enfants": 3,
+   "mensualite": 305,
+   "jour": 5,
+   "mode": "Paiement en ligne"
+  },
+  {
+   "code": "F007",
+   "nom": "Ayala",
+   "prenom": "MOUSE",
+   "nb_enfants": 2,
+   "mensualite": 755,
+   "jour": 5,
+   "mode": "Prélèvement automatique"
+  },
+  {
+   "code": "F008",
+   "nom": "Shirel",
+   "prenom": "NUIY",
+   "nb_enfants": 1,
+   "mensualite": 385,
+   "jour": 5,
+   "mode": "Virement bancaire"
+  }
+ ],
+ "paiements": [
+  {
+   "code": "F001",
+   "mois": "Janvier",
+   "montant": 250,
+   "commentaire": "relance"
+  },
+  {
+   "code": "F001",
+   "mois": "Janvier",
+   "montant": 3000,
+   "commentaire": "2eme relance"
+  },
+  {
+   "code": "F003",
+   "mois": "Février",
+   "montant": 200,
+   "commentaire": "relance parents"
+  },
+  {
+   "code": "F004",
+   "mois": "Janvier",
+   "montant": 245,
+   "commentaire": "payé le 5"
+  },
+  {
+   "code": "F001",
+   "mois": "Février",
+   "montant": 78,
+   "commentaire": "à contacter avant mai"
+  },
+  {
+   "code": "F006",
+   "mois": "Janvier",
+   "montant": null,
+   "commentaire": "relance toujous pas payé"
+  },
+  {
+   "code": "F004",
+   "mois": "Janvier",
+   "montant": null,
+   "commentaire": "payé le 15 du mois"
+  },
+  {
+   "code": "F008",
+   "mois": "Janvier",
+   "montant": null,
+   "commentaire": "parfait"
+  },
+  {
+   "code": "F001",
+   "mois": "Mars",
+   "montant": null,
+   "commentaire": "3 eme relance"
+  },
+  {
+   "code": "F001",
+   "mois": "Juin",
+   "montant": null,
+   "commentaire": "payé totalité"
+  },
+  {
+   "code": "F002",
+   "mois": "Juillet",
+   "montant": null,
+   "commentaire": "relance sur 3 mois"
+  },
+  {
+   "code": "F001",
+   "mois": "Février",
+   "montant": null,
+   "commentaire": null
+  }
+ ]
+}

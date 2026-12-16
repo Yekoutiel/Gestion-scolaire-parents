@@ -1,0 +1,13 @@
+APPLICATION SCOLARITE (Neon + Render)
+
+1) NEON : creer un projet sur console.neon.tech, puis "Connect" -> copier l'URL de connexion
+   (postgresql://...neon.tech/neondb?sslmode=require).
+2) GITHUB : mettre le contenu de ce dossier dans un depot GitHub (prive de preference).
+3) RENDER : New > Web Service > choisir le depot.
+   Build : pip install -r requirements.txt     Start : python serveur.py
+   Environment : ajouter DATABASE_URL = l'URL Neon.
+4) Ouvrir l'adresse https://xxx.onrender.com  ->  admin / admin1234  (a changer tout de suite).
+
+Test en local : DATABASE_URL="postgresql://..." python3 serveur.py  puis http://localhost:8000
+Les tables sont creees automatiquement, et les donnees de seed.json (fichier Excel) chargees une seule fois.
+Les donnees vivent dans Neon : SQL Editor de Neon pour les consulter.
