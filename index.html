@@ -38,7 +38,7 @@ const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'
 const eur=n=>(+n||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 const MOIS='Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre'.split(' ');
 const MODES=['Virement bancaire','Prélèvement automatique','Carte bancaire','Chèque','Espèces','Paiement en ligne','Autres'];
-const CLS=['CP','CE1','CE2','CM1','CM2','6e','5e','4e','3e','2nde','1ère','Terminale','Sorti'];
+let CLS=['CP','CE1','CE2','CM1','CM2','6e','5e','4e','3e','2nde','1ère','Terminale','Sorti'];
 let me,T='dash',F=[],P=[],A=[],S=[],Y=[],CFG={classes:[],options:[]},q='',qc='',qs='';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),2600)}
 async function api(m,u,b){const r=await fetch('/api/'+u,{method:m,headers:{'Content-Type':'application/json'},body:b===undefined?undefined:JSON.stringify(b)});
