@@ -72,22 +72,169 @@ const NAV=[['dash','Tableau de bord','grid'],['fam','Familles','users'],['eleves
 function render(){const nav=NAV;
  $('#app').innerHTML=`<div class="shell"><aside id="sd"><div class="brand"><span>🎓</span>Gestion scolaire</div><nav>${nav.map(([k,l,i])=>`<button class="${T==k?'on':''}" onclick="T='${k}';q=qs='';qc='';render()">${ic(i)}${l}</button>`).join('')}</nav><div class="me"><b>${E((me.prenom||'')+' '+(me.nom||me.login))}</b><small>Administrateur</small><button onclick="pwd()">${ic('lock')}Mon mot de passe</button><button onclick="api('POST','logout',{}).then(()=>location.reload())">${ic('out')}Déconnexion</button></div></aside>
  <div class="main"><div class="top"><button onclick="$('#sd').classList.toggle('o')">${ic('menu')}</button><b>${TIT[T]}</b></div><div class="content">${me.defaut?`<div class="warn"><span>Pour votre sécurité, changez le mot de passe par défaut.</span><button class="pri" onclick="pwd()">Changer maintenant</button></div>`:''}${{dash,fam,eleves,suivi,acces}[T]()}</div></div></div>`}
+
 function dash(){
- const actifs=S.filter(a=>!!a.actif);
- const options=CFG.options||[];
- const optionsStats=options.map(o=>({nom:o.nom,total:actifs.filter(a=>(a.options||{})[o.cle]).length}));
- const sansOption=actifs.filter(a=>!options.some(o=>(a.options||{})[o.cle])).length;
- const n=F.length,T0=F.reduce((s,f)=>s+tot(f),0),enc=F.reduce((s,f)=>s+paye(f),0),sold=F.filter(f=>st(f)[0]=='Soldé').length,tx=T0?enc/T0*100:0;
- const pm=MOIS.map(m=>[m,P.filter(p=>p.mois==m).reduce((s,p)=>s+(p.montant||0),0)]),mx=Math.max(1,...pm.map(x=>x[1]));
- const md=MODES.map(m=>{const g=F.filter(f=>f.mode==m);return[m,g.length,g.reduce((s,f)=>s+paye(f),0),g.reduce((s,f)=>s+tot(f)-paye(f),0)]}).filter(r=>r[1]);
- const rel=F.map(f=>[f,tot(f)-paye(f)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,6),enf=F.reduce((s,f)=>s+(+f.nb_enfants||0),0);
- return`<div class="ph"><div><h1>Tableau de bord</h1><p>${new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p></div></div>
- <div class="kp"><div><small>Total encaissé</small><b class="pos">${eur(enc)}</b><em>sur ${eur(T0)} attendus</em></div><div><small>Reste à encaisser</small><b class="neg">${eur(T0-enc)}</b><em>${n-sold} famille(s) concernée(s)</em></div><div><small>Taux d'encaissement</small><b>${tx.toFixed(1)} %</b><div class="pb"><i style="width:${Math.min(100,tx)}%"></i></div></div><div><small>Familles soldées</small><b>${sold} / ${n}</b><em>${enf} enfant(s) · ${actifs.length} élève(s) inscrit(s)</em></div></div>
- <div class="g2"><div class="card"><h3>Encaissements par mois</h3><div class="ch">${pm.map(([m,v])=>`<div title="${m} : ${eur(v)}"><span>${v?Math.round(v):''}</span><i style="height:${v/mx*78}%"></i>${m.slice(0,3)}</div>`).join('')}</div></div>
- <div class="card sc"><h3>Familles à relancer</h3>${rel.length?`<table><tbody>${rel.map(([f,r])=>`<tr class="ck" onclick="fdet(${f.id})"><td>${E(f.nom)} ${E(f.prenom)}<small class="mu"> · ${E(f.code)}</small></td><td class="neg" style="text-align:right"><b>${eur(r)}</b></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Aucune famille en attente de paiement 🎉</div>'}</div></div>
- <div class="card sc"><h3>Répartition des élèves par option</h3>${optionsStats.length?`<div class="kp" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:0">${optionsStats.map(o=>`<div><small>${E(o.nom)}</small><b>${o.total}</b><em>élève(s) inscrit(s)</em></div>`).join('')}<div><small>Aucune option</small><b>${sansOption}</b><em>élève(s) sans option</em></div></div>`:'<div class="empty">Aucune option configurée. Ajoutez-les dans Accès → Options des élèves.</div>'}</div>
- <div class="card sc"><h3>Répartition par mode de paiement</h3>${md.length?`<table><tr><th>Mode</th><th>Familles</th><th>Encaissé</th><th>Reste à payer</th></tr>${md.map(r=>`<tr><td>${E(r[0])}</td><td>${r[1]}</td><td>${eur(r[2])}</td><td>${eur(r[3])}</td></tr>`).join('')}</table>`:'<div class="empty">Aucune donnée</div>'}</div>`
+ const n=F.length,
+ T0=F.reduce((s,f)=>s+tot(f),0),
+ enc=F.reduce((s,f)=>s+paye(f),0),
+ sold=F.filter(f=>st(f)[0]=='Soldé').length,
+ tx=T0?enc/T0*100:0;
+
+ const actifs=S.filter(a=>a.actif);
+ const totalActifs=actifs.length;
+
+ // Calcul automatique des effectifs pour chaque option
+ const statsOptions=CFG.options.map(o=>{
+  const oui=actifs.filter(a=>{
+   let opts=a.options||{};
+   if(typeof opts==='string'){
+    try{opts=JSON.parse(opts)}catch(e){opts={}}
+   }
+   const v=opts[o.cle];
+   return v===true || v===1 || ['oui','1','true','yes'].includes(String(v).toLowerCase());
+  }).length;
+
+  return {
+   nom:o.nom,
+   oui:oui,
+   non:totalActifs-oui,
+   pourcentage:totalActifs?oui/totalActifs*100:0
+  };
+ });
+
+ const pm=MOIS.map(m=>[
+  m,
+  P.filter(p=>p.mois==m).reduce((s,p)=>s+(p.montant||0),0)
+ ]);
+ const mx=Math.max(1,...pm.map(x=>x[1]));
+
+ const md=MODES.map(m=>{
+  const g=F.filter(f=>f.mode==m);
+  return[
+   m,g.length,
+   g.reduce((s,f)=>s+paye(f),0),
+   g.reduce((s,f)=>s+tot(f)-paye(f),0)
+  ]
+ }).filter(r=>r[1]);
+
+ const rel=F.map(f=>[f,tot(f)-paye(f)])
+  .filter(x=>x[1]>0)
+  .sort((a,b)=>b[1]-a[1])
+  .slice(0,6);
+
+ const enf=F.reduce((s,f)=>s+(+f.nb_enfants||0),0);
+
+ return`
+ <div class="ph">
+  <div>
+   <h1>Tableau de bord</h1>
+   <p>${new Date().toLocaleDateString('fr-FR',{
+    weekday:'long',day:'numeric',month:'long',year:'numeric'
+   })}</p>
+  </div>
+ </div>
+
+ <div class="kp">
+  <div>
+   <small>Total encaissé</small>
+   <b class="pos">${eur(enc)}</b>
+   <em>sur ${eur(T0)} attendus</em>
+  </div>
+  <div>
+   <small>Reste à encaisser</small>
+   <b class="neg">${eur(T0-enc)}</b>
+   <em>${n-sold} famille(s) concernée(s)</em>
+  </div>
+  <div>
+   <small>Taux d'encaissement</small>
+   <b>${tx.toFixed(1)} %</b>
+   <div class="pb"><i style="width:${Math.min(100,tx)}%"></i></div>
+  </div>
+  <div>
+   <small>Familles soldées</small>
+   <b>${sold} / ${n}</b>
+   <em>${enf} enfant(s) · ${totalActifs} élève(s) inscrit(s)</em>
+  </div>
+ </div>
+
+ ${statsOptions.length?`
+ <div class="card">
+  <h3>Effectifs par option</h3>
+  <div class="kp" style="margin-bottom:0">
+   ${statsOptions.map(o=>`
+    <div>
+     <small>Élèves inscrits à : ${E(o.nom)}</small>
+     <b>${o.oui}</b>
+     <em>${o.pourcentage.toFixed(1)} % des élèves inscrits</em>
+     <div class="pb" style="margin-top:9px">
+      <i style="width:${o.pourcentage}%"></i>
+     </div>
+     <em style="display:block;margin-top:7px">
+      ${o.oui} Oui · ${o.non} Non
+     </em>
+    </div>
+   `).join('')}
+  </div>
+ </div>
+ `:''}
+
+ <div class="g2">
+  <div class="card">
+   <h3>Encaissements par mois</h3>
+   <div class="ch">
+    ${pm.map(([m,v])=>`
+     <div title="${m} : ${eur(v)}">
+      <span>${v?Math.round(v):''}</span>
+      <i style="height:${v/mx*78}%"></i>
+      ${m.slice(0,3)}
+     </div>
+    `).join('')}
+   </div>
+  </div>
+
+  <div class="card sc">
+   <h3>Familles à relancer</h3>
+   ${rel.length?`
+    <table><tbody>
+     ${rel.map(([f,r])=>`
+      <tr class="ck" onclick="fdet(${f.id})">
+       <td>${E(f.nom)} ${E(f.prenom)}
+        <small class="mu"> · ${E(f.code)}</small>
+       </td>
+       <td class="neg" style="text-align:right">
+        <b>${eur(r)}</b>
+       </td>
+      </tr>
+     `).join('')}
+    </tbody></table>
+   `:'<div class="empty">Aucune famille en attente de paiement 🎉</div>'}
+  </div>
+ </div>
+
+ <div class="card sc">
+  <h3>Répartition par mode de paiement</h3>
+  ${md.length?`
+   <table>
+    <tr>
+     <th>Mode</th>
+     <th>Familles</th>
+     <th>Encaissé</th>
+     <th>Reste à payer</th>
+    </tr>
+    ${md.map(r=>`
+     <tr>
+      <td>${r[0]}</td>
+      <td>${r[1]}</td>
+      <td>${eur(r[2])}</td>
+      <td>${eur(r[3])}</td>
+     </tr>
+    `).join('')}
+   </table>
+  `:'<div class="empty">Aucune donnée</div>'}
+ </div>
+ `;
 }
+
 function csv(nom,rows){const t='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=nom;a.click()}
 function famRows(){const L=F.filter(f=>JSON.stringify(f).toLowerCase().includes(q.toLowerCase()));if(!L.length)return`<div class="empty">${F.length?'Aucun résultat.':'Aucune famille pour le moment. Cliquez sur « Nouvelle famille » pour commencer.'}</div>`;
  return`<table><tr><th>Famille</th><th>Enfants</th><th>Mensualité calculée</th><th>Total annuel</th><th style="width:150px">Avancement</th><th>Reste à payer</th><th>Statut</th><th></th></tr>${L.map(f=>{const t=tot(f),p=paye(f),s=st(f);return`<tr class="ck" onclick="fdet(${f.id})"><td><div class="who"><div class="av">${E(ini(f))}</div><div>${E(f.nom)} ${E(f.prenom)}<small>${E(f.code)} · ${E(f.mode||'—')}${f.jour?' · le '+f.jour:''}</small></div></div></td><td>${f.nb_enfants??''}</td><td>${eur(mensualite(f))}</td><td><b>${eur(t)}</b></td><td><div class="pb ${s[1]=='ok'?'g':''}"><i style="width:${t?Math.min(100,p/t*100):0}%"></i></div></td><td class="${t-p>0?'neg':'pos'}"><b>${eur(t-p)}</b></td><td><span class="pill ${s[1]}">${s[0]}</span></td><td style="white-space:nowrap" onclick="event.stopPropagation()"><button class="ib" title="Modifier" onclick="edF(${f.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('familles',${f.id},'Supprimer cette famille et tous ses paiements ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
