@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom 
 CREATE TABLE IF NOT EXISTS paiements(id SERIAL PRIMARY KEY,code TEXT NOT NULL,mois TEXT,montant DOUBLE PRECISION,commentaire TEXT);
 CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,options JSONB DEFAULT '{}'::jsonb);
-CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1);"""
+CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);"""
 SES = {}
 
 
@@ -177,6 +177,28 @@ def save(c, t, d, id=None):
     return None
 
 
+def _config_tarif(value):
+    try:
+        n = float(str(value if value is not None else 0).replace(',', '.'))
+    except (TypeError, ValueError):
+        raise ValueError('Tarif invalide')
+    if n < 0 or n > 1000000:
+        raise ValueError('Le tarif doit être compris entre 0 et 1 000 000 €')
+    return n
+
+
+def _config_jours(value, periodicite):
+    if periodicite != 'jour':
+        return 0
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise ValueError('Nombre de jours invalide')
+    if n < 1 or n > 31:
+        raise ValueError('Le nombre de jours doit être compris entre 1 et 31')
+    return n
+
+
 def init():
     c = db(); c.execute(SCH)
     # Recuperation de mot de passe et adresse email des administrateurs.
@@ -184,6 +206,13 @@ def init():
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_token_hash TEXT")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_expires TIMESTAMPTZ")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_requested_at TIMESTAMPTZ")
+    # Tarification des options (migration additive, sans perte de donnees).
+    c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS tarif DOUBLE PRECISION DEFAULT 0")
+    c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS periodicite TEXT DEFAULT 'mois'")
+    c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS nb_jours INT DEFAULT 0")
+    c.execute("UPDATE parametres_scolaires SET tarif=0 WHERE tarif IS NULL")
+    c.execute("UPDATE parametres_scolaires SET periodicite='mois' WHERE periodicite IS NULL OR periodicite NOT IN ('mois','jour')")
+    c.execute("UPDATE parametres_scolaires SET nb_jours=0 WHERE nb_jours IS NULL")
     # Migration sans perte : ajoute les options aux eleves deja existants.
     c.execute("ALTER TABLE eleves ADD COLUMN IF NOT EXISTS options JSONB DEFAULT '{}'::jsonb")
     c.execute("UPDATE eleves SET options='{}'::jsonb WHERE options IS NULL")
@@ -350,7 +379,7 @@ class H(BaseHTTPRequestHandler):
                 "SELECT id,nom FROM parametres_scolaires WHERE type='classe' AND actif=1 ORDER BY id"
             ).fetchall()]
             options = [dict(x) for x in c.execute(
-                "SELECT id,nom,cle FROM parametres_scolaires WHERE type='option' AND actif=1 ORDER BY id"
+                "SELECT id,nom,cle,tarif,periodicite,nb_jours FROM parametres_scolaires WHERE type='option' AND actif=1 ORDER BY id"
             ).fetchall()]
             return s.out(200, {'classes': classes, 'options': options})
 
@@ -366,10 +395,41 @@ class H(BaseHTTPRequestHandler):
                 raise ValueError('Nom invalide')
             if c.execute("SELECT 1 FROM parametres_scolaires WHERE cle=? AND actif=1", (cle,)).fetchone():
                 raise ValueError('Cette classe ou option existe deja')
-            c.execute(
-                "INSERT INTO parametres_scolaires(type,nom,cle,actif) VALUES(?,?,?,1)",
-                (typ, nom, cle)
-            )
+            if typ == 'option':
+                tarif = _config_tarif(b.get('tarif', 0))
+                periodicite = str(b.get('periodicite', 'mois')).strip().lower()
+                if periodicite not in ('mois', 'jour'):
+                    raise ValueError('Facturation invalide')
+                nb_jours = _config_jours(b.get('nb_jours', 0), periodicite)
+                c.execute(
+                    "INSERT INTO parametres_scolaires(type,nom,cle,actif,tarif,periodicite,nb_jours) VALUES(?,?,?,1,?,?,?)",
+                    (typ, nom, cle, tarif, periodicite, nb_jours)
+                )
+            else:
+                c.execute(
+                    "INSERT INTO parametres_scolaires(type,nom,cle,actif) VALUES(?,?,?,1)",
+                    (typ, nom, cle)
+                )
+            return s.out(200, {'ok': 1})
+
+        if len(p) == 2 and p[0] == 'configuration' and m == 'PUT':
+            try:
+                config_id = int(p[1])
+            except ValueError:
+                raise ValueError('Identifiant de configuration invalide')
+            row = c.execute("SELECT id,type FROM parametres_scolaires WHERE id=? AND actif=1", (config_id,)).fetchone()
+            if not row or row['type'] != 'option':
+                raise ValueError('Option introuvable')
+            nom = str(b.get('nom', '')).strip()
+            if not nom or len(nom) > 60:
+                raise ValueError('Le nom est obligatoire (60 caracteres maximum)')
+            tarif = _config_tarif(b.get('tarif', 0))
+            periodicite = str(b.get('periodicite', 'mois')).strip().lower()
+            if periodicite not in ('mois', 'jour'):
+                raise ValueError('Facturation invalide')
+            nb_jours = _config_jours(b.get('nb_jours', 0), periodicite)
+            c.execute("UPDATE parametres_scolaires SET nom=?,tarif=?,periodicite=?,nb_jours=? WHERE id=?",
+                      (nom, tarif, periodicite, nb_jours, config_id))
             return s.out(200, {'ok': 1})
 
         if len(p) == 2 and p[0] == 'configuration' and m == 'DELETE':
