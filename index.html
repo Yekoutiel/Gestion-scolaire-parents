@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 10p
 input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:9px 12px;width:100%}input:focus,select:focus,textarea:focus{outline:2px solid var(--p);outline-offset:-1px;border-color:var(--p)}.tb select{width:auto}
 button.b,button.pri{display:inline-flex;gap:7px;align-items:center;font:inherit;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:500}button.b{border:1px solid #cbd5e1;background:#fff;color:var(--t)}button.b:hover{background:var(--bg)}button.pri{background:var(--p);color:#fff;border:0}button.pri:hover{filter:brightness(1.1)}
 .ib{border:0;background:none;color:var(--m);cursor:pointer;padding:6px;border-radius:8px}.ib:hover{background:var(--pl);color:var(--p)}.ib.d:hover{background:var(--rl);color:var(--r)}
-.pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap}.ok{background:var(--gl);color:#166534}.ko{background:var(--rl);color:#991b1b}.mid{background:var(--ol);color:#92400e}.nt{background:var(--pl);color:#1e40af}.gr{background:#e2e8f0;color:#334155}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap}.opt-toggle{border:0;cursor:pointer;font:inherit;min-width:58px}.opt-toggle:hover{filter:brightness(.96);outline:2px solid #cbd5e1;outline-offset:1px}.ok{background:var(--gl);color:#166534}.ko{background:var(--rl);color:#991b1b}.mid{background:var(--ol);color:#92400e}.nt{background:var(--pl);color:#1e40af}.gr{background:#e2e8f0;color:#334155}
 .av{width:34px;height:34px;border-radius:50%;background:var(--pl);color:var(--p);display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}.who{display:flex;gap:10px;align-items:center}.who small{color:var(--m);display:block}
 .neg{color:var(--r)}.pos{color:var(--g)}.mu{color:var(--m)}.empty{text-align:center;color:var(--m);padding:36px 10px}
 dialog{border:0;border-radius:16px;width:min(560px,94vw);padding:24px;box-shadow:0 20px 60px #0f172a55;color:var(--t)}dialog::backdrop{background:#0f172a88}dialog h2{margin:0 0 14px;font-size:19px}
@@ -65,184 +65,42 @@ function resetView(token){$('#app').innerHTML=`<div class="log"><form class="lc"
 function form(title,fields,v,save,hint){const d=$('#dlg');
  d.innerHTML=`<form><h2>${title}</h2>${hint?`<p class="hint">${hint}</p>`:''}<div class="fg">${fields.map(f=>`<label class="${f.f?'f':''}">${f.l}${f.s?`<select name="${f.k}">${f.s.map(o=>{const[a,b]=Array.isArray(o)?o:[o,o];return`<option value="${E(a)}"${a==(v[f.k]??'')?' selected':''}>${E(b)}</option>`}).join('')}</select>`:`<input name="${f.k}" type="${f.t||'text'}" step="any" ${f.req?'required':''} value="${E(v[f.k])}" placeholder="${E(f.p||'')}">`}</label>`).join('')}</div><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{d.dataset.keep='';await save(Object.fromEntries(new FormData(e.target)));if(!d.dataset.keep)d.close()}catch(x){$('#fe').textContent=x.message}};d.showModal()}
-const tot=f=>Number(f.total_annuel)||0, mensualite=f=>tot(f)/12, paye=f=>P.filter(p=>p.code==f.code).reduce((s,p)=>s+(p.montant||0),0);
+const actifEleve=a=>a.actif===true||a.actif===1||a.actif==='1';
+function optsEleve(a){let o=a.options||{};if(typeof o==='string'){try{o=JSON.parse(o)}catch(e){o={}}}return o}
+function detailOptionsFamille(f){const eleves=S.filter(a=>a.famille===f.code&&actifEleve(a));return (CFG.options||[]).map(o=>{const nb=eleves.filter(a=>!!optsEleve(a)[o.cle]).length;const tarif=Number(o.tarif)||0;const mensuel=tarif*(o.periodicite==='jour'?(Number(o.nb_jours)||0):1);return{nom:o.nom,nb,mensuel:mensuel*nb,annuel:mensuel*nb*12}}).filter(o=>o.nb>0)}
+function coutOptionsMensuel(f){return detailOptionsFamille(f).reduce((sum,o)=>sum+o.mensuel,0)}
+const tot=f=>(Number(f.total_annuel)||0)+coutOptionsMensuel(f)*12, mensualite=f=>tot(f)/12, paye=f=>P.filter(p=>p.code==f.code).reduce((s,p)=>s+(p.montant||0),0);
 const st=f=>{const t=tot(f),p=paye(f);return t>0&&p>=t?['Soldé','ok']:p==0?['Aucun paiement','ko']:['En cours','mid']};
 const ini=a=>((a.prenom||'')[0]||'')+((a.nom||'')[0]||'')||(a.login||'?')[0];
 const NAV=[['dash','Tableau de bord','grid'],['fam','Familles','users'],['eleves','Élèves','user'],['suivi','Paiements','card'],['acces','Accès','key']],TIT={dash:'Tableau de bord',fam:'Familles',suivi:'Paiements',eleves:'Élèves',acces:'Accès'};
 function render(){const nav=NAV;
  $('#app').innerHTML=`<div class="shell"><aside id="sd"><div class="brand"><span>🎓</span>Gestion scolaire</div><nav>${nav.map(([k,l,i])=>`<button class="${T==k?'on':''}" onclick="T='${k}';q=qs='';qc='';render()">${ic(i)}${l}</button>`).join('')}</nav><div class="me"><b>${E((me.prenom||'')+' '+(me.nom||me.login))}</b><small>Administrateur</small><button onclick="pwd()">${ic('lock')}Mon mot de passe</button><button onclick="api('POST','logout',{}).then(()=>location.reload())">${ic('out')}Déconnexion</button></div></aside>
  <div class="main"><div class="top"><button onclick="$('#sd').classList.toggle('o')">${ic('menu')}</button><b>${TIT[T]}</b></div><div class="content">${me.defaut?`<div class="warn"><span>Pour votre sécurité, changez le mot de passe par défaut.</span><button class="pri" onclick="pwd()">Changer maintenant</button></div>`:''}${{dash,fam,eleves,suivi,acces}[T]()}</div></div></div>`}
-
 function dash(){
- const n=F.length,
- T0=F.reduce((s,f)=>s+tot(f),0),
- enc=F.reduce((s,f)=>s+paye(f),0),
- sold=F.filter(f=>st(f)[0]=='Soldé').length,
- tx=T0?enc/T0*100:0;
-
- const actifs=S.filter(a=>a.actif);
- const totalActifs=actifs.length;
-
- // Calcul automatique des effectifs pour chaque option
- const statsOptions=CFG.options.map(o=>{
-  const oui=actifs.filter(a=>{
-   let opts=a.options||{};
-   if(typeof opts==='string'){
-    try{opts=JSON.parse(opts)}catch(e){opts={}}
-   }
-   const v=opts[o.cle];
-   return v===true || v===1 || ['oui','1','true','yes'].includes(String(v).toLowerCase());
-  }).length;
-
-  return {
-   nom:o.nom,
-   oui:oui,
-   non:totalActifs-oui,
-   pourcentage:totalActifs?oui/totalActifs*100:0
-  };
- });
-
- const pm=MOIS.map(m=>[
-  m,
-  P.filter(p=>p.mois==m).reduce((s,p)=>s+(p.montant||0),0)
- ]);
- const mx=Math.max(1,...pm.map(x=>x[1]));
-
- const md=MODES.map(m=>{
-  const g=F.filter(f=>f.mode==m);
-  return[
-   m,g.length,
-   g.reduce((s,f)=>s+paye(f),0),
-   g.reduce((s,f)=>s+tot(f)-paye(f),0)
-  ]
- }).filter(r=>r[1]);
-
- const rel=F.map(f=>[f,tot(f)-paye(f)])
-  .filter(x=>x[1]>0)
-  .sort((a,b)=>b[1]-a[1])
-  .slice(0,6);
-
- const enf=F.reduce((s,f)=>s+(+f.nb_enfants||0),0);
-
- return`
- <div class="ph">
-  <div>
-   <h1>Tableau de bord</h1>
-   <p>${new Date().toLocaleDateString('fr-FR',{
-    weekday:'long',day:'numeric',month:'long',year:'numeric'
-   })}</p>
-  </div>
- </div>
-
- <div class="kp">
-  <div>
-   <small>Total encaissé</small>
-   <b class="pos">${eur(enc)}</b>
-   <em>sur ${eur(T0)} attendus</em>
-  </div>
-  <div>
-   <small>Reste à encaisser</small>
-   <b class="neg">${eur(T0-enc)}</b>
-   <em>${n-sold} famille(s) concernée(s)</em>
-  </div>
-  <div>
-   <small>Taux d'encaissement</small>
-   <b>${tx.toFixed(1)} %</b>
-   <div class="pb"><i style="width:${Math.min(100,tx)}%"></i></div>
-  </div>
-  <div>
-   <small>Familles soldées</small>
-   <b>${sold} / ${n}</b>
-   <em>${enf} enfant(s) · ${totalActifs} élève(s) inscrit(s)</em>
-  </div>
- </div>
-
- ${statsOptions.length?`
- <div class="card">
-  <h3>Effectifs par option</h3>
-  <div class="kp" style="margin-bottom:0">
-   ${statsOptions.map(o=>`
-    <div>
-     <small>Élèves inscrits à : ${E(o.nom)}</small>
-     <b>${o.oui}</b>
-     <em>${o.pourcentage.toFixed(1)} % des élèves inscrits</em>
-     <div class="pb" style="margin-top:9px">
-      <i style="width:${o.pourcentage}%"></i>
-     </div>
-     <em style="display:block;margin-top:7px">
-      ${o.oui} Oui · ${o.non} Non
-     </em>
-    </div>
-   `).join('')}
-  </div>
- </div>
- `:''}
-
- <div class="g2">
-  <div class="card">
-   <h3>Encaissements par mois</h3>
-   <div class="ch">
-    ${pm.map(([m,v])=>`
-     <div title="${m} : ${eur(v)}">
-      <span>${v?Math.round(v):''}</span>
-      <i style="height:${v/mx*78}%"></i>
-      ${m.slice(0,3)}
-     </div>
-    `).join('')}
-   </div>
-  </div>
-
-  <div class="card sc">
-   <h3>Familles à relancer</h3>
-   ${rel.length?`
-    <table><tbody>
-     ${rel.map(([f,r])=>`
-      <tr class="ck" onclick="fdet(${f.id})">
-       <td>${E(f.nom)} ${E(f.prenom)}
-        <small class="mu"> · ${E(f.code)}</small>
-       </td>
-       <td class="neg" style="text-align:right">
-        <b>${eur(r)}</b>
-       </td>
-      </tr>
-     `).join('')}
-    </tbody></table>
-   `:'<div class="empty">Aucune famille en attente de paiement 🎉</div>'}
-  </div>
- </div>
-
- <div class="card sc">
-  <h3>Répartition par mode de paiement</h3>
-  ${md.length?`
-   <table>
-    <tr>
-     <th>Mode</th>
-     <th>Familles</th>
-     <th>Encaissé</th>
-     <th>Reste à payer</th>
-    </tr>
-    ${md.map(r=>`
-     <tr>
-      <td>${r[0]}</td>
-      <td>${r[1]}</td>
-      <td>${eur(r[2])}</td>
-      <td>${eur(r[3])}</td>
-     </tr>
-    `).join('')}
-   </table>
-  `:'<div class="empty">Aucune donnée</div>'}
- </div>
- `;
+ const actifs=S.filter(actifEleve);
+ const options=CFG.options||[];
+ const optionsStats=options.map(o=>({nom:o.nom,total:actifs.filter(a=>!!optsEleve(a)[o.cle]).length}));
+ const sansOption=actifs.filter(a=>!options.some(o=>!!optsEleve(a)[o.cle])).length;
+ const n=F.length,T0=F.reduce((s,f)=>s+tot(f),0),enc=F.reduce((s,f)=>s+paye(f),0),sold=F.filter(f=>st(f)[0]=='Soldé').length,tx=T0?enc/T0*100:0;
+ const pm=MOIS.map(m=>[m,P.filter(p=>p.mois==m).reduce((s,p)=>s+(p.montant||0),0)]),mx=Math.max(1,...pm.map(x=>x[1]));
+ const md=MODES.map(m=>{const g=F.filter(f=>f.mode==m);return[m,g.length,g.reduce((s,f)=>s+paye(f),0),g.reduce((s,f)=>s+tot(f)-paye(f),0)]}).filter(r=>r[1]);
+ const rel=F.map(f=>[f,tot(f)-paye(f)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,6),enf=F.reduce((s,f)=>s+(+f.nb_enfants||0),0);
+ return`<div class="ph"><div><h1>Tableau de bord</h1><p>${new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p></div></div>
+ <div class="kp"><div><small>Total encaissé</small><b class="pos">${eur(enc)}</b><em>sur ${eur(T0)} attendus</em></div><div><small>Reste à encaisser</small><b class="neg">${eur(T0-enc)}</b><em>${n-sold} famille(s) concernée(s)</em></div><div><small>Taux d'encaissement</small><b>${tx.toFixed(1)} %</b><div class="pb"><i style="width:${Math.min(100,tx)}%"></i></div></div><div><small>Familles soldées</small><b>${sold} / ${n}</b><em>${enf} enfant(s) · ${actifs.length} élève(s) inscrit(s)</em></div></div>
+ <div class="g2"><div class="card"><h3>Encaissements par mois</h3><div class="ch">${pm.map(([m,v])=>`<div title="${m} : ${eur(v)}"><span>${v?Math.round(v):''}</span><i style="height:${v/mx*78}%"></i>${m.slice(0,3)}</div>`).join('')}</div></div>
+ <div class="card sc"><h3>Familles à relancer</h3>${rel.length?`<table><tbody>${rel.map(([f,r])=>`<tr class="ck" onclick="fdet(${f.id})"><td>${E(f.nom)} ${E(f.prenom)}<small class="mu"> · ${E(f.code)}</small></td><td class="neg" style="text-align:right"><b>${eur(r)}</b></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Aucune famille en attente de paiement 🎉</div>'}</div></div>
+ <div class="card sc"><h3>Répartition des élèves par option</h3>${optionsStats.length?`<div class="kp" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:0">${optionsStats.map(o=>`<div><small>${E(o.nom)}</small><b>${o.total}</b><em>élève(s) inscrit(s)</em></div>`).join('')}<div><small>Aucune option</small><b>${sansOption}</b><em>élève(s) sans option</em></div></div>`:'<div class="empty">Aucune option configurée. Ajoutez-les dans Accès → Options des élèves.</div>'}</div>
+ <div class="card sc"><h3>Répartition par mode de paiement</h3>${md.length?`<table><tr><th>Mode</th><th>Familles</th><th>Encaissé</th><th>Reste à payer</th></tr>${md.map(r=>`<tr><td>${E(r[0])}</td><td>${r[1]}</td><td>${eur(r[2])}</td><td>${eur(r[3])}</td></tr>`).join('')}</table>`:'<div class="empty">Aucune donnée</div>'}</div>`
 }
-
 function csv(nom,rows){const t='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=nom;a.click()}
 function famRows(){const L=F.filter(f=>JSON.stringify(f).toLowerCase().includes(q.toLowerCase()));if(!L.length)return`<div class="empty">${F.length?'Aucun résultat.':'Aucune famille pour le moment. Cliquez sur « Nouvelle famille » pour commencer.'}</div>`;
  return`<table><tr><th>Famille</th><th>Enfants</th><th>Mensualité calculée</th><th>Total annuel</th><th style="width:150px">Avancement</th><th>Reste à payer</th><th>Statut</th><th></th></tr>${L.map(f=>{const t=tot(f),p=paye(f),s=st(f);return`<tr class="ck" onclick="fdet(${f.id})"><td><div class="who"><div class="av">${E(ini(f))}</div><div>${E(f.nom)} ${E(f.prenom)}<small>${E(f.code)} · ${E(f.mode||'—')}${f.jour?' · le '+f.jour:''}</small></div></div></td><td>${f.nb_enfants??''}</td><td>${eur(mensualite(f))}</td><td><b>${eur(t)}</b></td><td><div class="pb ${s[1]=='ok'?'g':''}"><i style="width:${t?Math.min(100,p/t*100):0}%"></i></div></td><td class="${t-p>0?'neg':'pos'}"><b>${eur(t-p)}</b></td><td><span class="pill ${s[1]}">${s[0]}</span></td><td style="white-space:nowrap" onclick="event.stopPropagation()"><button class="ib" title="Modifier" onclick="edF(${f.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('familles',${f.id},'Supprimer cette famille et tous ses paiements ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
 function fam(){return`<div class="ph"><div><h1>Familles</h1><p>${F.length} famille(s) · cliquez sur une ligne pour voir le détail et les paiements</p></div><div class="tb" style="margin:0"><button class="b" onclick="csv('familles.csv',[['Code','Nom payeur principal','Prénom payeur principal','Élèves','Mensualité calculée','Total annuel','Payé','Reste','Mode'],...F.map(f=>[f.code,f.nom,f.prenom,f.nb_enfants,mensualite(f),tot(f),paye(f),tot(f)-paye(f),f.mode])])">${ic('dl')}Exporter</button><button class="b" onclick="bulkF()">${ic('up')}Import en masse</button><button class="pri" onclick="edF()">${ic('plus')}Nouvelle famille</button></div></div>
  <div class="card"><div class="tb"><div class="sr">${ic('search')}<input placeholder="Rechercher une famille…" value="${E(q)}" oninput="q=this.value;$('#lst').innerHTML=famRows()"></div></div><div class="sc" id="lst">${famRows()}</div></div>`}
-function edF(id){const v=F.find(f=>f.id==id)||{nb_enfants:1,total_annuel:0};form(id?'Modifier la famille':'Nouvelle famille',[{k:'nom',l:'Nom du payeur principal'},{k:'prenom',l:'Prénom du payeur principal'},{k:'total_annuel',l:'Total annuel de la famille (€)',t:'number'},{k:'jour',l:'Jour de paiement dans le mois',t:'number'},{k:'mode',l:'Mode de paiement principal',s:['',...MODES],f:1}],v,async o=>{await api(id?'PUT':'POST','familles'+(id?'/'+id:''),o);await reload();toast('Famille enregistrée')},(id?'Code famille : <b>'+E(v.code)+'</b>. ':'Le code famille (F001, F002…) est attribué automatiquement. ')+'La mensualité est calculée automatiquement : total annuel ÷ 12. Le nombre d’élèves est calculé automatiquement depuis les fiches élèves rattachées à cette famille.') }
-function fdet(id){const f=F.find(x=>x.id==id),d=$('#dlg'),L=P.filter(p=>p.code==f.code).reverse(),es=S.filter(x=>x.famille==f.code),ys=Y.filter(x=>x.code==f.code),t=tot(f),p=paye(f),s=st(f);
- d.innerHTML=`<h2>${E(f.nom)} ${E(f.prenom)} <span class="pill ${s[1]}">${s[0]}</span></h2><p class="hint">${E(f.code)} · ${f.nb_enfants||0} élève(s) · ${eur(mensualite(f))}/mois · ${E(f.mode||'mode non renseigné')}</p>${es.length?`<p class="hint">Élèves : ${es.map(x=>E((x.prenom||'')+' '+(x.nom||'')+(x.classe?' ('+x.classe+')':''))).join(', ')}</p>`:''}
+function edF(id){const v=F.find(f=>f.id==id)||{nb_enfants:1,total_annuel:0};form(id?'Modifier la famille':'Nouvelle famille',[{k:'nom',l:'Nom du payeur principal'},{k:'prenom',l:'Prénom du payeur principal'},{k:'total_annuel',l:'Base annuelle hors options (€)',t:'number'},{k:'jour',l:'Jour de paiement dans le mois',t:'number'},{k:'mode',l:'Mode de paiement principal',s:['',...MODES],f:1}],v,async o=>{await api(id?'PUT':'POST','familles'+(id?'/'+id:''),o);await reload();toast('Famille enregistrée')},(id?'Code famille : <b>'+E(v.code)+'</b>. ':'Le code famille (F001, F002…) est attribué automatiquement. ')+'Saisissez ici uniquement la base annuelle, hors options. Les options des élèves inscrits sont ajoutées automatiquement au total annuel et à la mensualité. Le nombre d’élèves est calculé depuis les fiches élèves rattachées à cette famille.') }
+function fdet(id){const f=F.find(x=>x.id==id),d=$('#dlg'),L=P.filter(p=>p.code==f.code).reverse(),es=S.filter(x=>x.famille==f.code),ys=Y.filter(x=>x.code==f.code),opts=detailOptionsFamille(f),base=Number(f.total_annuel)||0,optionsAnnuelles=opts.reduce((sum,o)=>sum+o.annuel,0),t=tot(f),p=paye(f),s=st(f);
+ d.innerHTML=`<h2>${E(f.nom)} ${E(f.prenom)} <span class="pill ${s[1]}">${s[0]}</span></h2><p class="hint">${E(f.code)} · ${f.nb_enfants||0} élève(s) inscrit(s) · ${eur(mensualite(f))}/mois · ${E(f.mode||'mode non renseigné')}</p>${es.length?`<p class="hint">Élèves : ${es.map(x=>E((x.prenom||'')+' '+(x.nom||'')+(x.classe?' ('+x.classe+')':''))).join(', ')}</p>`:''}
+  ${opts.length?`<div class="card sc" style="padding:12px;margin:12px 0"><b>Options facturées</b><table><tr><th>Option</th><th>Élèves</th><th>Mensuel famille</th><th>Annuel famille</th></tr>${opts.map(o=>`<tr><td>${E(o.nom)}</td><td>${o.nb}</td><td>${eur(o.mensuel)}</td><td>${eur(o.annuel)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total des options</b></td><td><b>${eur(optionsAnnuelles/12)}</b></td><td><b>${eur(optionsAnnuelles)}</b></td></tr></table><p class="hint">Base annuelle hors options : ${eur(base)} · Total annuel avec options : ${eur(t)}</p></div>`:''}
   <div class="card" style="padding:12px;margin:12px 0"><div class="tb"><b>Payeurs rattachés à ${E(f.code)}</b><span class="sp"></span><button class="pri" onclick="edY(0,'${E(f.code)}',${id})">${ic('plus')}Ajouter un payeur</button></div>${ys.length?`<table><tr><th>Nom et prénom</th><th>Jour</th><th>Mode de paiement</th><th></th></tr>${ys.map(y=>`<tr><td><b>${E(y.prenom||'')} ${E(y.nom||'')}</b>${y.principal?` <span class="pill nt">Principal</span>`:''}</td><td>${E(y.jour||'—')}</td><td>${E(y.mode||'—')}</td><td>${y.principal?'':`<button class="ib" onclick="edY(${y.id},'${E(f.code)}',${id})">${ic('edit')}</button><button class="ib d" onclick="delY(${y.id},${id})">${ic('trash')}</button>`}</td></tr>`).join('')}</table>`:'<div class="empty">Aucun payeur enregistré.</div>'}</div>
   <div class="kp" style="grid-template-columns:repeat(3,1fr);gap:8px"><div><small>Total annuel</small><b style="font-size:17px">${eur(t)}</b></div><div><small>Payé</small><b class="pos" style="font-size:17px">${eur(p)}</b></div><div><small>Reste</small><b class="${t-p>0?'neg':'pos'}" style="font-size:17px">${eur(t-p)}</b></div></div>
   <div class="tb"><b>Paiements</b><span class="sp"></span><button class="pri" onclick="edP(0,'${E(f.code)}',${id})">${ic('plus')}Ajouter un paiement</button></div>
@@ -258,10 +116,11 @@ function edP(id,code,back){const v=P.find(p=>p.id==id)||{code:code||'',mois:MOIS
 async function del(t,id,msg){if(confirm(msg)){try{await api('DELETE',t+'/'+id);await reload();toast('Supprimé')}catch(x){alert(x.message)}}}
 function yesNo(v){return v?'Oui':'Non'}
 function sRows(){const L=S.filter(a=>JSON.stringify(a).toLowerCase().includes(q.toLowerCase())&&(!qc||a.classe==qc));if(!L.length)return`<div class="empty">${S.length?'Aucun résultat.':'Aucun élève pour le moment. Cliquez sur « Nouvel élève » pour commencer.'}</div>`;
- return`<table><tr><th>Élève</th><th>Classe</th><th>Famille</th>${CFG.options.map(o=>`<th>${E(o.nom)}</th>`).join('')}<th>Redoublement</th><th>État</th><th></th></tr>${L.map(a=>{const f=F.find(x=>x.code==a.famille),opts=a.options||{};return`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><div>${E((a.prenom||'')+' '+(a.nom||''))}</div></div></td><td>${a.classe?`<span class="pill nt">${E(a.classe)}</span>`:'<span class="mu">—</span>'}</td><td>${f?E(f.nom+' '+(f.prenom||''))+` <span class="mu">${E(f.code)}</span>`:'<span class="mu">—</span>'}</td>${CFG.options.map(o=>`<td><span class="pill ${opts[o.cle]?'ok':'gr'}">${yesNo(!!opts[o.cle])}</span></td>`).join('')}<td>${a.redouble?a.redouble+' fois':'<span class="mu">—</span>'}</td><td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Inscrit':'Parti'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier la fiche" onclick="edS(${a.id})">${ic('edit')}</button><button class="ib" title="Redoublement : retour à la classe précédente" onclick="red(${a.id})">${ic('redo')}</button><button class="ib d" title="Supprimer" onclick="del('eleves',${a.id},'Supprimer cet élève ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
+ return`<table><tr><th>Élève</th><th>Classe</th><th>Famille</th>${CFG.options.map(o=>`<th>${E(o.nom)}</th>`).join('')}<th>État</th><th></th></tr>${L.map(a=>{const f=F.find(x=>x.code==a.famille),opts=optsEleve(a);return`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><div>${E((a.prenom||'')+' '+(a.nom||''))}</div></div></td><td>${a.classe?`<span class="pill nt">${E(a.classe)}</span>`:'<span class="mu">—</span>'}</td><td>${f?E(f.nom+' '+(f.prenom||''))+` <span class="mu">${E(f.code)}</span>`:'<span class="mu">—</span>'}</td>${CFG.options.map(o=>`<td><button type="button" class="pill opt-toggle ${opts[o.cle]?'ok':'gr'}" title="Cliquer pour passer de ${opts[o.cle]?'Oui à Non':'Non à Oui'}" aria-label="${E(o.nom)} : ${opts[o.cle]?'Oui':'Non'}. Cliquer pour changer" onclick="toggleOption(${a.id},'${E(o.cle)}')">${yesNo(!!opts[o.cle])}</button></td>`).join('')}<td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Inscrit':'Parti'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier la fiche" onclick="edS(${a.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('eleves',${a.id},'Supprimer cet élève ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
+async function toggleOption(id,cle){const a=S.find(x=>x.id==id);if(!a)return;const options={...optsEleve(a),[cle]:!optsEleve(a)[cle]};try{await api('PUT','eleves/'+id,{options});await reload();toast(options[cle]?'Option activée':'Option désactivée')}catch(e){alert(e.message)}}
 function eleves(){const y=me.annee;return`<div class="ph"><div><h1>Élèves</h1><p>Année scolaire ${y}-${y+1} · ${S.length} élève(s)</p></div><div class="tb" style="margin:0"><button class="b" onclick="csv('eleves.csv',[['Nom','Prénom','Classe','Famille',...CFG.options.map(o=>o.nom)],...S.map(a=>[a.nom,a.prenom,a.classe,a.famille,...CFG.options.map(o=>a.options?.[o.cle]?'Oui':'Non')])])">${ic('dl')}Exporter</button><button class="b" onclick="bulkS()">${ic('up')}Importer des élèves</button><button class="pri" onclick="edS()">${ic('plus')}Nouvel élève</button></div></div>
  <div class="card"><div class="tb"><div class="sr">${ic('search')}<input placeholder="Rechercher un élève…" value="${E(q)}" oninput="q=this.value;$('#lst').innerHTML=sRows()"></div><select onchange="qc=this.value;$('#lst').innerHTML=sRows()"><option value="">Toutes les classes</option>${CLS.map(c=>`<option${c==qc?' selected':''}>${E(c)}</option>`).join('')}</select></div><div class="sc" id="lst">${sRows()}</div>
- <p class="mu" style="font-size:13px;margin:14px 0 0">ℹ️ Chaque <b>1er septembre</b>, les élèves passent automatiquement dans la classe supérieure. Pour un redoublant, cliquez sur ${ic('redo')} ou modifiez sa classe à la main.</p></div>`}
+ <p class="mu" style="font-size:13px;margin:14px 0 0">ℹ️ Cliquez directement sur Oui ou Non dans une colonne d’option pour changer l’inscription de l’élève. Le tarif correspondant est automatiquement répercuté sur le total de sa famille.</p></div>`}
 function edS(id){const v=S.find(a=>a.id==id)||{actif:1,options:{}};const fields=[{k:'prenom',l:'Prénom'},{k:'nom',l:'Nom'},{k:'classe',l:'Classe',s:['',...CLS]},{k:'famille',l:'Famille',s:[['','— aucune —'],...F.map(f=>[f.code,`${f.nom} ${f.prenom||''} (${f.code})`])]},{k:'actif',l:'État',s:[[1,'Inscrit'],[0,'Parti']],f:1}];
  CFG.options.forEach(o=>fields.push({k:'opt_'+o.cle,l:o.nom,s:[[0,'Non'],[1,'Oui']],f:1}));
  const vv={...v};CFG.options.forEach(o=>vv['opt_'+o.cle]=(v.options||{})[o.cle]?1:0);
@@ -270,13 +129,13 @@ function parseS(t){const lines=t.split(/\r?\n/).filter(x=>x.trim());if(!lines.le
 function bulkS(){const d=$('#dlg');const optHelp=CFG.options.map(o=>o.nom).join(' ; ');d.innerHTML=`<form><h2>Import des élèves en masse</h2><p class="hint">Collez les lignes depuis Excel ou choisissez un CSV. Colonnes : <b>Nom ; Prénom ; Classe ; Famille</b>${CFG.options.length?' ; <b>'+E(optHelp)+'</b>':''}. Pour chaque option, indiquez Oui ou Non. Les codes famille et les classes doivent déjà exister.</p><input type="file" accept=".csv,.txt,.tsv" id="fl" style="margin-bottom:10px"><textarea id="ta" rows="9" placeholder="Nom;Prénom;Classe;Famille${CFG.options.map(o=>';'+o.nom).join('')}&#10;COHEN;David;CE2;F001${CFG.options.map(()=>';Oui').join('')}"></textarea><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Importer</button></div></form>`;
  $('#fl').onchange=e=>{const f=e.target.files[0];if(f){const r=new FileReader();r.onload=()=>$('#ta').value=r.result;r.readAsText(f)}};
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const L=parseS($('#ta').value);if(!L.length)throw new Error('Aucune ligne à importer');const r=await api('POST','eleves',L);await reload();const c=r.crees||[],er=r.erreurs||[];d.innerHTML=`<h2>${c.length} élève(s) importé(s)</h2>${er.length?`<p class="neg">${er.length} ligne(s) ignorée(s) :<br>${er.map(E).join('<br>')}</p>`:''}<div class="bt"><button class="pri" onclick="dlg.close()">Fermer</button></div>`}catch(x){$('#fe').textContent=x.message}};d.showModal()}
-async function red(id){const a=S.find(x=>x.id==id);if(confirm(`Faire redoubler ${a.prenom||''} ${a.nom||''} ?\nIl retournera en classe précédente${a.classe_prec?' ('+a.classe_prec+')':''}.`)){try{await api('POST',`eleves/${id}/redouble`,{});await reload();toast('Redoublement enregistré')}catch(x){alert(x.message)}}}
 function acces(){return`<div class="ph"><div><h1>Accès et paramètres scolaires</h1><p>Comptes autorisés, classes et options disponibles pour les élèves</p></div><button class="pri" onclick="edA()">${ic('plus')}Nouvel accès</button></div>
  <div class="card sc">${A.length?`<table><tr><th>Identifiant</th><th>Nom</th><th>E-mail</th><th>État</th><th></th></tr>${A.map(a=>`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><b>${E(a.login)}</b></div></td><td>${E((a.prenom||'')+' '+(a.nom||''))}</td><td>${E(a.email||'—')}</td><td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Actif':'Désactivé'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier" onclick="edA(${a.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('acces',${a.id},'Supprimer cet accès ?')">${ic('trash')}</button></td></tr>`).join('')}</table>`:'<div class="empty">Aucun accès.</div>'}
  <p class="mu" style="font-size:13px;margin:14px 0 0">ℹ️ Les élèves n'ont pas d'accès. Chaque personne ci-dessus peut tout consulter et modifier.</p></div>
  <div class="card"><h3>Classes</h3><p class="hint">Ajoutez les classes utilisées dans les fiches élèves et les filtres.</p><div class="tb"><input id="newclasse" placeholder="Ex. Petite section" style="max-width:320px"><button class="b" onclick="addConfig('classes','newclasse')">${ic('plus')}Ajouter une classe</button></div><div class="tb">${CFG.classes.map(x=>`<span class="pill nt">${E(x.nom)} <button class="ib d" onclick="delConfig(${x.id},'cette classe')" title="Retirer">×</button></span>`).join('')}</div></div>
- <div class="card"><h3>Options des élèves</h3><p class="hint">Chaque option est automatiquement ajoutée comme une colonne Oui / Non dans la liste et dans la fiche de chaque élève.</p><div class="tb"><input id="newoption" placeholder="Ex. Cantine" style="max-width:320px"><button class="b" onclick="addConfig('options','newoption')">${ic('plus')}Ajouter une option</button></div><div class="tb">${CFG.options.map(x=>`<span class="pill ok">${E(x.nom)} <button class="ib d" onclick="delConfig(${x.id},'cette option')" title="Retirer">×</button></span>`).join('')}</div></div>`}
+ <div class="card"><h3>Options des élèves</h3><p class="hint">Définissez un tarif mensuel ou journalier. En facturation journalière, le tarif est multiplié par le nombre de jours saisi. Le montant est ensuite ajouté automatiquement pour chaque élève inscrit à l’option.</p><div class="tb"><button class="pri" onclick="edOption()">${ic('plus')}Ajouter une option</button></div><div class="sc"><table><tr><th>Option</th><th>Tarif</th><th>Facturation</th><th>Jours / mois</th><th></th></tr>${CFG.options.map(x=>`<tr><td><b>${E(x.nom)}</b></td><td>${eur(Number(x.tarif)||0)}</td><td>${x.periodicite==='jour'?'Par jour':'Par mois'}</td><td>${x.periodicite==='jour'?(Number(x.nb_jours)||0):'—'}</td><td style="white-space:nowrap"><button class="ib" title="Modifier le tarif" onclick="edOption(${x.id})">${ic('edit')}</button><button class="ib d" onclick="delConfig(${x.id},'cette option')" title="Retirer">×</button></td></tr>`).join('')}</table></div></div>`}
 async function addConfig(type,inputId){const el=$('#'+inputId),nom=el.value.trim();if(!nom)return alert('Saisissez un nom');try{await api('POST','configuration/'+type,{nom});await reload();T='acces';toast(type==='classes'?'Classe ajoutée':'Option ajoutée')}catch(e){alert(e.message)}}
+function edOption(id){const v=CFG.options.find(x=>x.id==id)||{nom:'',tarif:0,periodicite:'mois',nb_jours:1};const d=$('#dlg');d.innerHTML=`<form><h2>${id?'Modifier une option':'Ajouter une option'}</h2><div class="fg"><label class="f">Nom de l’option<input name="nom" required maxlength="60" value="${E(v.nom)}" placeholder="Ex. Cantine"></label><label>Tarif (€)<input name="tarif" type="number" min="0" step="0.01" required value="${Number(v.tarif)||0}"></label><label>Facturation<select name="periodicite"><option value="mois" ${v.periodicite!=='jour'?'selected':''}>Par mois</option><option value="jour" ${v.periodicite==='jour'?'selected':''}>Par jour</option></select></label><label id="jours-field" style="${v.periodicite==='jour'?'':'display:none'}">Nombre de jours par mois<input name="nb_jours" type="number" min="1" max="31" step="1" value="${Number(v.nb_jours)||1}"></label></div><p class="hint">Exemple : 6 € par jour × 12 jours = 72 € par mois et 864 € par an pour chaque élève inscrit.</p><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;const formEl=d.querySelector('form');formEl.elements.periodicite.onchange=()=>{$('#jours-field').style.display=formEl.elements.periodicite.value==='jour'?'':'none'};formEl.onsubmit=async e=>{e.preventDefault();const o=Object.fromEntries(new FormData(formEl));o.tarif=Number(o.tarif);o.nb_jours=o.periodicite==='jour'?Number(o.nb_jours):0;if(!o.nom.trim())return;try{await api(id?'PUT':'POST',id?'configuration/'+id:'configuration/options',o);await reload();T='acces';toast(id?'Option modifiée':'Option ajoutée')}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 async function delConfig(id,label){if(!confirm('Retirer '+label+' ?'))return;try{await api('DELETE','configuration/'+id,{});await reload();T='acces';toast('Élément retiré')}catch(e){alert(e.message)}}
 function edA(id){const v=A.find(a=>a.id==id)||{actif:1};form(id?'Modifier l\'accès':'Nouvel accès',[{k:'login',l:'Identifiant de connexion',f:1},{k:'prenom',l:'Prénom'},{k:'nom',l:'Nom'},{k:'email',l:'Adresse e-mail',t:'email',f:1,req:true},{k:'password',l:id?'Nouveau mot de passe':'Mot de passe (6 caractères min.)',t:'password',p:id?'laisser vide = inchangé':'',f:1},{k:'actif',l:'État',s:[[1,'Actif'],[0,'Désactivé']],f:1}],v,async o=>{await api(id?'PUT':'POST','acces'+(id?'/'+id:''),o);await reload();toast('Accès enregistré')},'Chaque administrateur doit renseigner une adresse e-mail personnelle pour récupérer son mot de passe.')}
 function parseF(t){const L=t.split(/\r?\n/).filter(x=>x.trim());if(!L.length)return[];const sp=[';','\t',','].find(s=>L[0].includes(s))||';';
