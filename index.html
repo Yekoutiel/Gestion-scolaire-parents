@@ -57,11 +57,13 @@ async function boot(){
 }
 async function load(){[F,P,A,S,Y,CFG]=await Promise.all([api('GET','familles'),api('GET','paiements'),api('GET','acces'),api('GET','eleves'),api('GET','payeurs'),api('GET','configuration')]);CLS=(CFG.classes||[]).map(x=>x.nom);}
 async function reload(){await load();render()}
-function loginView(message=''){$('#app').innerHTML=`<div class="log"><form class="lc" id="lf"><div class="brand"><span>🎓</span>Gestion scolaire</div><p>Connectez-vous pour accéder à votre espace.</p><label>Identifiant<input name="login" autofocus autocomplete="username" required></label><label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label><p class="err" id="le">${E(message)}</p><button class="pri" id="login-btn" style="width:100%;justify-content:center">Se connecter</button></form></div>`;
+function loginView(message=''){$('#app').innerHTML=`<div class="log"><form class="lc" id="lf"><div class="brand"><span>🎓</span>Gestion scolaire</div><p>Connectez-vous pour accéder à votre espace.</p><label>Identifiant<input name="login" autofocus autocomplete="username" required></label><label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label><p class="err" id="le">${E(message)}</p><button class="pri" id="login-btn" style="width:100%;justify-content:center">Se connecter</button><button type="button" onclick="forgotView()" style="border:0;background:none;color:var(--p);cursor:pointer;margin-top:12px">Mot de passe oublié ?</button></form></div>`;
  $('#lf').onsubmit=async e=>{e.preventDefault();const btn=$('#login-btn');btn.disabled=true;btn.textContent='Connexion…';$('#le').textContent='';try{await api('POST','login',Object.fromEntries(new FormData(e.target)));me=null;await boot()}catch(x){$('#le').textContent=x.message||'Échec de la connexion'}finally{if($('#login-btn')){btn.disabled=false;btn.textContent='Se connecter'}}};
 }
+function forgotView(){$('#app').innerHTML=`<div class="log"><form class="lc" id="ff"><div class="brand"><span>🎓</span>Gestion scolaire</div><h3>Mot de passe oublié</h3><p>Saisissez l’adresse e-mail associée à votre compte administrateur. Vous recevrez un lien valable 30 minutes.</p><label>Adresse e-mail<input name="email" type="email" autocomplete="email" required></label><p class="err" id="fe"></p><button class="pri" style="width:100%;justify-content:center">Envoyer le lien</button><button type="button" onclick="loginView()" style="border:0;background:none;color:var(--p);cursor:pointer;margin-top:12px">Retour à la connexion</button></form></div>`;$('#ff').onsubmit=async e=>{e.preventDefault();const f=e.target;const btn=f.querySelector('button.pri');btn.disabled=true;btn.textContent='Envoi…';try{const r=await api('POST','forgot-password',Object.fromEntries(new FormData(f)));f.innerHTML=`<div class="brand"><span>🎓</span>Gestion scolaire</div><h3>Demande prise en compte</h3><p>${E(r.message)}</p><button type="button" class="pri" style="width:100%;justify-content:center" onclick="loginView()">Retour à la connexion</button>`}catch(x){$('#fe').textContent=x.message;btn.disabled=false;btn.textContent='Envoyer le lien'}}}
+function resetView(token){$('#app').innerHTML=`<div class="log"><form class="lc" id="rf"><div class="brand"><span>🎓</span>Gestion scolaire</div><h3>Nouveau mot de passe</h3><label>Nouveau mot de passe<input name="password" type="password" minlength="6" autocomplete="new-password" required></label><label>Confirmer le mot de passe<input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label><p class="err" id="re"></p><button class="pri" style="width:100%;justify-content:center">Enregistrer le nouveau mot de passe</button></form></div>`;$('#rf').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(d.password!==d.confirm){$('#re').textContent='Les deux mots de passe ne correspondent pas.';return}const btn=e.target.querySelector('button.pri');btn.disabled=true;try{await api('POST','reset-password',{token,password:d.password});history.replaceState(null,'',location.pathname);loginView('Mot de passe réinitialisé. Connectez-vous avec votre nouveau mot de passe.')}catch(x){$('#re').textContent=x.message;btn.disabled=false}}}
 function form(title,fields,v,save,hint){const d=$('#dlg');
- d.innerHTML=`<form><h2>${title}</h2>${hint?`<p class="hint">${hint}</p>`:''}<div class="fg">${fields.map(f=>`<label class="${f.f?'f':''}">${f.l}${f.s?`<select name="${f.k}">${f.s.map(o=>{const[a,b]=Array.isArray(o)?o:[o,o];return`<option value="${E(a)}"${a==(v[f.k]??'')?' selected':''}>${E(b)}</option>`}).join('')}</select>`:`<input name="${f.k}" type="${f.t||'text'}" step="any" value="${E(v[f.k])}" placeholder="${E(f.p||'')}">`}</label>`).join('')}</div><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;
+ d.innerHTML=`<form><h2>${title}</h2>${hint?`<p class="hint">${hint}</p>`:''}<div class="fg">${fields.map(f=>`<label class="${f.f?'f':''}">${f.l}${f.s?`<select name="${f.k}">${f.s.map(o=>{const[a,b]=Array.isArray(o)?o:[o,o];return`<option value="${E(a)}"${a==(v[f.k]??'')?' selected':''}>${E(b)}</option>`}).join('')}</select>`:`<input name="${f.k}" type="${f.t||'text'}" step="any" ${f.req?'required':''} value="${E(v[f.k])}" placeholder="${E(f.p||'')}">`}</label>`).join('')}</div><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{d.dataset.keep='';await save(Object.fromEntries(new FormData(e.target)));if(!d.dataset.keep)d.close()}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 const tot=f=>Number(f.total_annuel)||0, mensualite=f=>tot(f)/12, paye=f=>P.filter(p=>p.code==f.code).reduce((s,p)=>s+(p.montant||0),0);
 const st=f=>{const t=tot(f),p=paye(f);return t>0&&p>=t?['Soldé','ok']:p==0?['Aucun paiement','ko']:['En cours','mid']};
@@ -70,169 +72,15 @@ const NAV=[['dash','Tableau de bord','grid'],['fam','Familles','users'],['eleves
 function render(){const nav=NAV;
  $('#app').innerHTML=`<div class="shell"><aside id="sd"><div class="brand"><span>🎓</span>Gestion scolaire</div><nav>${nav.map(([k,l,i])=>`<button class="${T==k?'on':''}" onclick="T='${k}';q=qs='';qc='';render()">${ic(i)}${l}</button>`).join('')}</nav><div class="me"><b>${E((me.prenom||'')+' '+(me.nom||me.login))}</b><small>Administrateur</small><button onclick="pwd()">${ic('lock')}Mon mot de passe</button><button onclick="api('POST','logout',{}).then(()=>location.reload())">${ic('out')}Déconnexion</button></div></aside>
  <div class="main"><div class="top"><button onclick="$('#sd').classList.toggle('o')">${ic('menu')}</button><b>${TIT[T]}</b></div><div class="content">${me.defaut?`<div class="warn"><span>Pour votre sécurité, changez le mot de passe par défaut.</span><button class="pri" onclick="pwd()">Changer maintenant</button></div>`:''}${{dash,fam,eleves,suivi,acces}[T]()}</div></div></div>`}
-
-function dash(){
- const n=F.length,
- T0=F.reduce((s,f)=>s+tot(f),0),
- enc=F.reduce((s,f)=>s+paye(f),0),
- sold=F.filter(f=>st(f)[0]=='Soldé').length,
- tx=T0?enc/T0*100:0;
-
- const actifs=S.filter(a=>a.actif);
- const totalActifs=actifs.length;
-
- // Calcul automatique des effectifs pour chaque option
- const statsOptions=CFG.options.map(o=>{
-  const oui=actifs.filter(a=>{
-   let opts=a.options||{};
-   if(typeof opts==='string'){
-    try{opts=JSON.parse(opts)}catch(e){opts={}}
-   }
-   const v=opts[o.cle];
-   return v===true || v===1 || ['oui','1','true','yes'].includes(String(v).toLowerCase());
-  }).length;
-
-  return {
-   nom:o.nom,
-   oui:oui,
-   non:totalActifs-oui,
-   pourcentage:totalActifs?oui/totalActifs*100:0
-  };
- });
-
- const pm=MOIS.map(m=>[
-  m,
-  P.filter(p=>p.mois==m).reduce((s,p)=>s+(p.montant||0),0)
- ]);
- const mx=Math.max(1,...pm.map(x=>x[1]));
-
- const md=MODES.map(m=>{
-  const g=F.filter(f=>f.mode==m);
-  return[
-   m,g.length,
-   g.reduce((s,f)=>s+paye(f),0),
-   g.reduce((s,f)=>s+tot(f)-paye(f),0)
-  ]
- }).filter(r=>r[1]);
-
- const rel=F.map(f=>[f,tot(f)-paye(f)])
-  .filter(x=>x[1]>0)
-  .sort((a,b)=>b[1]-a[1])
-  .slice(0,6);
-
- const enf=F.reduce((s,f)=>s+(+f.nb_enfants||0),0);
-
- return`
- <div class="ph">
-  <div>
-   <h1>Tableau de bord</h1>
-   <p>${new Date().toLocaleDateString('fr-FR',{
-    weekday:'long',day:'numeric',month:'long',year:'numeric'
-   })}</p>
-  </div>
- </div>
-
- <div class="kp">
-  <div>
-   <small>Total encaissé</small>
-   <b class="pos">${eur(enc)}</b>
-   <em>sur ${eur(T0)} attendus</em>
-  </div>
-  <div>
-   <small>Reste à encaisser</small>
-   <b class="neg">${eur(T0-enc)}</b>
-   <em>${n-sold} famille(s) concernée(s)</em>
-  </div>
-  <div>
-   <small>Taux d'encaissement</small>
-   <b>${tx.toFixed(1)} %</b>
-   <div class="pb"><i style="width:${Math.min(100,tx)}%"></i></div>
-  </div>
-  <div>
-   <small>Familles soldées</small>
-   <b>${sold} / ${n}</b>
-   <em>${enf} enfant(s) · ${totalActifs} élève(s) inscrit(s)</em>
-  </div>
- </div>
-
- ${statsOptions.length?`
- <div class="card">
-  <h3>Effectifs par option</h3>
-  <div class="kp" style="margin-bottom:0">
-   ${statsOptions.map(o=>`
-    <div>
-     <small>Élèves inscrits à : ${E(o.nom)}</small>
-     <b>${o.oui}</b>
-     <em>${o.pourcentage.toFixed(1)} % des élèves inscrits</em>
-     <div class="pb" style="margin-top:9px">
-      <i style="width:${o.pourcentage}%"></i>
-     </div>
-     <em style="display:block;margin-top:7px">
-      ${o.oui} Oui · ${o.non} Non
-     </em>
-    </div>
-   `).join('')}
-  </div>
- </div>
- `:''}
-
- <div class="g2">
-  <div class="card">
-   <h3>Encaissements par mois</h3>
-   <div class="ch">
-    ${pm.map(([m,v])=>`
-     <div title="${m} : ${eur(v)}">
-      <span>${v?Math.round(v):''}</span>
-      <i style="height:${v/mx*78}%"></i>
-      ${m.slice(0,3)}
-     </div>
-    `).join('')}
-   </div>
-  </div>
-
-  <div class="card sc">
-   <h3>Familles à relancer</h3>
-   ${rel.length?`
-    <table><tbody>
-     ${rel.map(([f,r])=>`
-      <tr class="ck" onclick="fdet(${f.id})">
-       <td>${E(f.nom)} ${E(f.prenom)}
-        <small class="mu"> · ${E(f.code)}</small>
-       </td>
-       <td class="neg" style="text-align:right">
-        <b>${eur(r)}</b>
-       </td>
-      </tr>
-     `).join('')}
-    </tbody></table>
-   `:'<div class="empty">Aucune famille en attente de paiement 🎉</div>'}
-  </div>
- </div>
-
- <div class="card sc">
-  <h3>Répartition par mode de paiement</h3>
-  ${md.length?`
-   <table>
-    <tr>
-     <th>Mode</th>
-     <th>Familles</th>
-     <th>Encaissé</th>
-     <th>Reste à payer</th>
-    </tr>
-    ${md.map(r=>`
-     <tr>
-      <td>${r[0]}</td>
-      <td>${r[1]}</td>
-      <td>${eur(r[2])}</td>
-      <td>${eur(r[3])}</td>
-     </tr>
-    `).join('')}
-   </table>
-  `:'<div class="empty">Aucune donnée</div>'}
- </div>
- `;
-}
-
+function dash(){const n=F.length,T0=F.reduce((s,f)=>s+tot(f),0),enc=F.reduce((s,f)=>s+paye(f),0),sold=F.filter(f=>st(f)[0]=='Soldé').length,tx=T0?enc/T0*100:0;
+ const pm=MOIS.map(m=>[m,P.filter(p=>p.mois==m).reduce((s,p)=>s+(p.montant||0),0)]),mx=Math.max(1,...pm.map(x=>x[1]));
+ const md=MODES.map(m=>{const g=F.filter(f=>f.mode==m);return[m,g.length,g.reduce((s,f)=>s+paye(f),0),g.reduce((s,f)=>s+tot(f)-paye(f),0)]}).filter(r=>r[1]);
+ const rel=F.map(f=>[f,tot(f)-paye(f)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,6),enf=F.reduce((s,f)=>s+(+f.nb_enfants||0),0);
+ return`<div class="ph"><div><h1>Tableau de bord</h1><p>${new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p></div></div>
+ <div class="kp"><div><small>Total encaissé</small><b class="pos">${eur(enc)}</b><em>sur ${eur(T0)} attendus</em></div><div><small>Reste à encaisser</small><b class="neg">${eur(T0-enc)}</b><em>${n-sold} famille(s) concernée(s)</em></div><div><small>Taux d'encaissement</small><b>${tx.toFixed(1)} %</b><div class="pb"><i style="width:${Math.min(100,tx)}%"></i></div></div><div><small>Familles soldées</small><b>${sold} / ${n}</b><em>${enf} enfant(s) · ${S.filter(a=>a.actif).length} élève(s) inscrit(s)</em></div></div>
+ <div class="g2"><div class="card"><h3>Encaissements par mois</h3><div class="ch">${pm.map(([m,v])=>`<div title="${m} : ${eur(v)}"><span>${v?Math.round(v):''}</span><i style="height:${v/mx*78}%"></i>${m.slice(0,3)}</div>`).join('')}</div></div>
+ <div class="card sc"><h3>Familles à relancer</h3>${rel.length?`<table><tbody>${rel.map(([f,r])=>`<tr class="ck" onclick="fdet(${f.id})"><td>${E(f.nom)} ${E(f.prenom)}<small class="mu"> · ${E(f.code)}</small></td><td class="neg" style="text-align:right"><b>${eur(r)}</b></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Aucune famille en attente de paiement 🎉</div>'}</div></div>
+ <div class="card sc"><h3>Répartition par mode de paiement</h3>${md.length?`<table><tr><th>Mode</th><th>Familles</th><th>Encaissé</th><th>Reste à payer</th></tr>${md.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${eur(r[2])}</td><td>${eur(r[3])}</td></tr>`).join('')}</table>`:'<div class="empty">Aucune donnée</div>'}</div>`}
 function csv(nom,rows){const t='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=nom;a.click()}
 function famRows(){const L=F.filter(f=>JSON.stringify(f).toLowerCase().includes(q.toLowerCase()));if(!L.length)return`<div class="empty">${F.length?'Aucun résultat.':'Aucune famille pour le moment. Cliquez sur « Nouvelle famille » pour commencer.'}</div>`;
  return`<table><tr><th>Famille</th><th>Enfants</th><th>Mensualité calculée</th><th>Total annuel</th><th style="width:150px">Avancement</th><th>Reste à payer</th><th>Statut</th><th></th></tr>${L.map(f=>{const t=tot(f),p=paye(f),s=st(f);return`<tr class="ck" onclick="fdet(${f.id})"><td><div class="who"><div class="av">${E(ini(f))}</div><div>${E(f.nom)} ${E(f.prenom)}<small>${E(f.code)} · ${E(f.mode||'—')}${f.jour?' · le '+f.jour:''}</small></div></div></td><td>${f.nb_enfants??''}</td><td>${eur(mensualite(f))}</td><td><b>${eur(t)}</b></td><td><div class="pb ${s[1]=='ok'?'g':''}"><i style="width:${t?Math.min(100,p/t*100):0}%"></i></div></td><td class="${t-p>0?'neg':'pos'}"><b>${eur(t-p)}</b></td><td><span class="pill ${s[1]}">${s[0]}</span></td><td style="white-space:nowrap" onclick="event.stopPropagation()"><button class="ib" title="Modifier" onclick="edF(${f.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('familles',${f.id},'Supprimer cette famille et tous ses paiements ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
@@ -270,13 +118,13 @@ function bulkS(){const d=$('#dlg');const optHelp=CFG.options.map(o=>o.nom).join(
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const L=parseS($('#ta').value);if(!L.length)throw new Error('Aucune ligne à importer');const r=await api('POST','eleves',L);await reload();const c=r.crees||[],er=r.erreurs||[];d.innerHTML=`<h2>${c.length} élève(s) importé(s)</h2>${er.length?`<p class="neg">${er.length} ligne(s) ignorée(s) :<br>${er.map(E).join('<br>')}</p>`:''}<div class="bt"><button class="pri" onclick="dlg.close()">Fermer</button></div>`}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 async function red(id){const a=S.find(x=>x.id==id);if(confirm(`Faire redoubler ${a.prenom||''} ${a.nom||''} ?\nIl retournera en classe précédente${a.classe_prec?' ('+a.classe_prec+')':''}.`)){try{await api('POST',`eleves/${id}/redouble`,{});await reload();toast('Redoublement enregistré')}catch(x){alert(x.message)}}}
 function acces(){return`<div class="ph"><div><h1>Accès et paramètres scolaires</h1><p>Comptes autorisés, classes et options disponibles pour les élèves</p></div><button class="pri" onclick="edA()">${ic('plus')}Nouvel accès</button></div>
- <div class="card sc">${A.length?`<table><tr><th>Identifiant</th><th>Nom</th><th>État</th><th></th></tr>${A.map(a=>`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><b>${E(a.login)}</b></div></td><td>${E((a.prenom||'')+' '+(a.nom||''))}</td><td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Actif':'Désactivé'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier" onclick="edA(${a.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('acces',${a.id},'Supprimer cet accès ?')">${ic('trash')}</button></td></tr>`).join('')}</table>`:'<div class="empty">Aucun accès.</div>'}
+ <div class="card sc">${A.length?`<table><tr><th>Identifiant</th><th>Nom</th><th>E-mail</th><th>État</th><th></th></tr>${A.map(a=>`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><b>${E(a.login)}</b></div></td><td>${E((a.prenom||'')+' '+(a.nom||''))}</td><td>${E(a.email||'—')}</td><td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Actif':'Désactivé'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier" onclick="edA(${a.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('acces',${a.id},'Supprimer cet accès ?')">${ic('trash')}</button></td></tr>`).join('')}</table>`:'<div class="empty">Aucun accès.</div>'}
  <p class="mu" style="font-size:13px;margin:14px 0 0">ℹ️ Les élèves n'ont pas d'accès. Chaque personne ci-dessus peut tout consulter et modifier.</p></div>
  <div class="card"><h3>Classes</h3><p class="hint">Ajoutez les classes utilisées dans les fiches élèves et les filtres.</p><div class="tb"><input id="newclasse" placeholder="Ex. Petite section" style="max-width:320px"><button class="b" onclick="addConfig('classes','newclasse')">${ic('plus')}Ajouter une classe</button></div><div class="tb">${CFG.classes.map(x=>`<span class="pill nt">${E(x.nom)} <button class="ib d" onclick="delConfig(${x.id},'cette classe')" title="Retirer">×</button></span>`).join('')}</div></div>
  <div class="card"><h3>Options des élèves</h3><p class="hint">Chaque option est automatiquement ajoutée comme une colonne Oui / Non dans la liste et dans la fiche de chaque élève.</p><div class="tb"><input id="newoption" placeholder="Ex. Cantine" style="max-width:320px"><button class="b" onclick="addConfig('options','newoption')">${ic('plus')}Ajouter une option</button></div><div class="tb">${CFG.options.map(x=>`<span class="pill ok">${E(x.nom)} <button class="ib d" onclick="delConfig(${x.id},'cette option')" title="Retirer">×</button></span>`).join('')}</div></div>`}
 async function addConfig(type,inputId){const el=$('#'+inputId),nom=el.value.trim();if(!nom)return alert('Saisissez un nom');try{await api('POST','configuration/'+type,{nom});await reload();T='acces';toast(type==='classes'?'Classe ajoutée':'Option ajoutée')}catch(e){alert(e.message)}}
 async function delConfig(id,label){if(!confirm('Retirer '+label+' ?'))return;try{await api('DELETE','configuration/'+id,{});await reload();T='acces';toast('Élément retiré')}catch(e){alert(e.message)}}
-function edA(id){const v=A.find(a=>a.id==id)||{actif:1};form(id?'Modifier l\'accès':'Nouvel accès',[{k:'login',l:'Identifiant de connexion',f:1},{k:'prenom',l:'Prénom'},{k:'nom',l:'Nom'},{k:'password',l:id?'Nouveau mot de passe':'Mot de passe (6 caractères min.)',t:'password',p:id?'laisser vide = inchangé':'',f:1},{k:'actif',l:'État',s:[[1,'Actif'],[0,'Désactivé']],f:1}],v,async o=>{await api(id?'PUT':'POST','acces'+(id?'/'+id:''),o);await reload();toast('Accès enregistré')})}
+function edA(id){const v=A.find(a=>a.id==id)||{actif:1};form(id?'Modifier l\'accès':'Nouvel accès',[{k:'login',l:'Identifiant de connexion',f:1},{k:'prenom',l:'Prénom'},{k:'nom',l:'Nom'},{k:'email',l:'Adresse e-mail',t:'email',f:1,req:true},{k:'password',l:id?'Nouveau mot de passe':'Mot de passe (6 caractères min.)',t:'password',p:id?'laisser vide = inchangé':'',f:1},{k:'actif',l:'État',s:[[1,'Actif'],[0,'Désactivé']],f:1}],v,async o=>{await api(id?'PUT':'POST','acces'+(id?'/'+id:''),o);await reload();toast('Accès enregistré')},'Chaque administrateur doit renseigner une adresse e-mail personnelle pour récupérer son mot de passe.')}
 function parseF(t){const L=t.split(/\r?\n/).filter(x=>x.trim());if(!L.length)return[];const sp=[';','\t',','].find(s=>L[0].includes(s))||';';
  const R=L.map(l=>l.split(sp).map(x=>x.trim().replace(/^"|"$/g,'')));let cols=['nom','prenom','nb_enfants','total_annuel','jour','mode'];
  const h=R[0].map(x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\s_'’-]/g,'')),M={enfants:'nb_enfants',eleves:'nb_enfants',nbenfants:'nb_enfants',nombredenfants:'nb_enfants',totalannuel:'total_annuel',annuel:'total_annuel',mensualite:'mensualite',jour:'jour',jourdepaiement:'jour',mode:'mode',modedepaiement:'mode',nom:'nom',prenom:'prenom'};
@@ -287,5 +135,5 @@ function bulkF(){const d=$('#dlg');d.innerHTML=`<form><h2>Import de familles en 
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const L=parseF($('#ta').value);if(!L.length)throw new Error('Aucune ligne à importer');const r=await api('POST','familles',L);await reload();const c=r.crees||[],er=r.erreurs||[];
  d.innerHTML=`<h2>${c.length} famille(s) créée(s)</h2>${c.length?`<p class="hint">Codes attribués automatiquement : ${c.map(x=>E(x.code)).join(', ')}</p>`:''}${er.length?`<p class="neg">${er.length} ligne(s) ignorée(s) :<br>${er.map(E).join('<br>')}</p>`:''}<div class="bt"><button class="pri" onclick="dlg.close()">Fermer</button></div>`}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 function pwd(){form('Changer mon mot de passe',[{k:'ancien',l:'Mot de passe actuel',t:'password',f:1},{k:'nouveau',l:'Nouveau mot de passe (6 caractères minimum)',t:'password',f:1}],{},async o=>{await api('PUT','password',o);me.defaut=0;render();toast('Mot de passe modifié')})}
-boot();
+const resetToken=new URLSearchParams(location.search).get('reset');if(resetToken)resetView(resetToken);else boot();
 </script></body></html>
