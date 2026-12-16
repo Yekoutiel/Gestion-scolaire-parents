@@ -10,14 +10,16 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 D = os.path.dirname(os.path.abspath(__file__))
 URL = os.environ.get('DATABASE_URL', '')
 CL = ["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1ère", "Terminale"]  # ordre des classes
-COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'mensualite', 'jour', 'mode'],
+COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'mode'],
+        'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
         'paiements': ['code', 'mois', 'montant', 'commentaire'],
         'acces': ['login', 'nom', 'prenom', 'actif'],
         'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif']}
-NUM = {'nb_enfants', 'mensualite', 'jour', 'montant', 'actif'}
-INTS = {'nb_enfants', 'jour', 'actif'}
-NEED = {'familles': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
-SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,jour INT,mode TEXT);
+NUM = {'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'montant', 'actif', 'principal'}
+INTS = {'nb_enfants', 'jour', 'actif', 'principal'}
+NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
+SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,total_annuel DOUBLE PRECISION,jour INT,mode TEXT);
+CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom TEXT,prenom TEXT,jour INT,mode TEXT,principal INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paiements(id SERIAL PRIMARY KEY,code TEXT NOT NULL,mois TEXT,montant DOUBLE PRECISION,commentaire TEXT);
 CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1);"""
@@ -73,14 +75,45 @@ def save(c, t, d, id=None):
     for k in NUM & r.keys():
         if r[k] in ('', None): r[k] = None
         else:
-            try: r[k] = float(str(r[k]).replace(',', '.')); r[k] = int(r[k]) if k in INTS else r[k]
-            except ValueError: raise ValueError(k + ' invalide')
-    if t == 'familles' and id is None and not r.get('code'):  # code famille automatique : F001, F002...
-        n = c.execute("SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM '[0-9]+') AS INT)),0)+1 AS n FROM familles WHERE code ~ '^F[0-9]+$'").fetchone()['n']
-        r['code'] = 'F%03d' % n
-    if t == 'familles' and id is None:
-        if not (r.get('nom') or r.get('prenom')): raise ValueError('nom ou prenom requis')
-        if r.get('nb_enfants') is None: r['nb_enfants'] = 1
+            try:
+                r[k] = float(str(r[k]).replace(',', '.'))
+                r[k] = int(r[k]) if k in INTS else r[k]
+            except ValueError:
+                raise ValueError(k + ' invalide')
+
+    if t == 'familles':
+        if id is None and not r.get('code'):
+            c.execute("SELECT pg_advisory_xact_lock(72419031)")
+            n = c.execute("SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM '[0-9]+') AS INT)),0)+1 AS n FROM familles WHERE code ~ '^F[0-9]+$'").fetchone()['n']
+            r['code'] = 'F%03d' % n
+        if id is None:
+            if not (r.get('nom') or r.get('prenom')): raise ValueError('nom ou prenom requis')
+            if r.get('nb_enfants') is None: r['nb_enfants'] = 0
+        # Compatibilite avec les anciennes donnees : ancienne mensualite par enfant.
+        if r.get('total_annuel') is not None:
+            r['mensualite'] = float(r['total_annuel']) / 12
+        elif id is None and r.get('mensualite') is not None:
+            r['total_annuel'] = float(r['mensualite']) * 12 * (r.get('nb_enfants') or 1)
+            r['mensualite'] = float(r['total_annuel']) / 12
+        elif id is not None and r.get('mensualite') is not None and r.get('total_annuel') is None:
+            r['total_annuel'] = float(r['mensualite']) * 12 * (r.get('nb_enfants') or 1)
+            r['mensualite'] = float(r['total_annuel']) / 12
+        if r.get('total_annuel') is None:
+            raise ValueError('Total annuel requis')
+        if float(r['total_annuel']) < 0:
+            raise ValueError('Le total annuel ne peut pas être négatif')
+
+    old_family = None
+    if t == 'eleves' and id is not None:
+        old = c.execute('SELECT famille FROM eleves WHERE id=?', (id,)).fetchone()
+        old_family = old['famille'] if old else None
+
+    if t == 'payeurs':
+        if not c.execute('SELECT 1 FROM familles WHERE code=?', (r.get('code'),)).fetchone():
+            raise ValueError('Code famille inconnu')
+        if not (r.get('nom') or r.get('prenom')): raise ValueError('Nom ou prénom du payeur requis')
+        if id is None: r.setdefault('principal', 0)
+
     if t == 'acces':
         pw = d.get('password') or ''
         if id is None or pw:
@@ -94,15 +127,48 @@ def save(c, t, d, id=None):
             r.setdefault('nom', ''); r['annee'] = sy()
         else:
             o = c.execute('SELECT classe FROM eleves WHERE id=?', (id,)).fetchone()
-            if o and 'classe' in r and r['classe'] != o['classe']: r['annee'] = sy()  # correction manuelle (ex. redoublant)
-    if t != 'eleves' and (id is None or NEED[t] in r) and not r.get(NEED[t]): raise ValueError(NEED[t] + ' requis')
-    if id is None: c.execute(f"INSERT INTO {t}({','.join(r)}) VALUES({','.join('?' * len(r))})", list(r.values()))
-    else: c.execute(f"UPDATE {t} SET {','.join(k + '=?' for k in r)} WHERE id=?", [*r.values(), id])
-    return r.get('code') if t == 'familles' else None
+            if o and 'classe' in r and r['classe'] != o['classe']: r['annee'] = sy()
+        if r.get('famille') and not c.execute('SELECT 1 FROM familles WHERE code=?', (r['famille'],)).fetchone():
+            raise ValueError('Code famille inconnu')
+
+    if t != 'eleves' and (id is None or NEED[t] in r) and not r.get(NEED[t]):
+        raise ValueError(NEED[t] + ' requis')
+    if id is None:
+        c.execute(f"INSERT INTO {t}({','.join(r)}) VALUES({','.join('?' * len(r))})", list(r.values()))
+    else:
+        c.execute(f"UPDATE {t} SET {','.join(k + '=?' for k in r)} WHERE id=?", [*r.values(), id])
+
+    if t == 'eleves':
+        for code_famille in {old_family, r.get('famille')}:
+            if code_famille:
+                c.execute("UPDATE familles SET nb_enfants=(SELECT COUNT(*) FROM eleves WHERE famille=? AND actif=1) WHERE code=?",
+                          (code_famille, code_famille))
+
+    if t == 'familles':
+        code = r.get('code')
+        if id is not None and not code:
+            old = c.execute('SELECT code FROM familles WHERE id=?', (id,)).fetchone()
+            code = old['code'] if old else None
+        if id is None:
+            c.execute("INSERT INTO payeurs(code,nom,prenom,jour,mode,principal) VALUES(?,?,?,?,?,1)",
+                      (code, r.get('nom'), r.get('prenom'), r.get('jour'), r.get('mode')))
+        else:
+            c.execute("UPDATE payeurs SET nom=?,prenom=?,jour=?,mode=? WHERE code=? AND principal=1",
+                      (r.get('nom'), r.get('prenom'), r.get('jour'), r.get('mode'), code))
+        return code
+    return None
 
 
 def init():
     c = db(); c.execute(SCH)
+    # Migration sans perte : l'ancien total etait mensualite x 12 x nombre d'enfants.
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS total_annuel DOUBLE PRECISION")
+    c.execute("UPDATE familles SET total_annuel=COALESCE(mensualite,0)*12*GREATEST(COALESCE(nb_enfants,1),1) WHERE total_annuel IS NULL")
+    c.execute("UPDATE familles SET mensualite=total_annuel/12 WHERE total_annuel IS NOT NULL")
+    # Chaque famille existante conserve son responsable actuel comme payeur principal.
+    c.execute("""INSERT INTO payeurs(code,nom,prenom,jour,mode,principal)
+                 SELECT f.code,f.nom,f.prenom,f.jour,f.mode,1 FROM familles f
+                 WHERE NOT EXISTS (SELECT 1 FROM payeurs p WHERE p.code=f.code)""")
     if not c.execute("SELECT 1 FROM acces WHERE role='admin'").fetchone():
         c.execute("INSERT INTO acces(login,pw,role,nom,annee,defaut) VALUES('admin',?,'admin','Administrateur',?,1)", (hp('admin1234'), sy()))
         print("Compte administrateur cree : admin / admin1234  (a changer des la 1ere connexion)")
@@ -205,9 +271,19 @@ class H(BaseHTTPRequestHandler):
                 raise ValueError('Vous ne pouvez pas desactiver votre propre compte')
             save(c, t, b, i); return s.out(200, {'ok': 1})
         if m == 'DELETE':
+            if t == 'payeurs':
+                pr = c.execute('SELECT principal FROM payeurs WHERE id=?', (i,)).fetchone()
+                if pr and pr['principal']: raise ValueError('Le payeur principal se modifie depuis la fiche famille')
             if t == 'acces' and i == u['id']: raise ValueError('Vous ne pouvez pas supprimer votre propre compte')
+            if t == 'eleves':
+                old = c.execute('SELECT famille FROM eleves WHERE id=?', (i,)).fetchone()
+                if old and old['famille']:
+                    c.execute("UPDATE familles SET nb_enfants=(SELECT COUNT(*) FROM eleves WHERE famille=? AND actif=1 AND id<>?) WHERE code=?",
+                              (old['famille'], i, old['famille']))
             if t == 'familles':
                 c.execute('DELETE FROM paiements WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
+                c.execute('DELETE FROM payeurs WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
+                c.execute("UPDATE eleves SET famille='' WHERE famille=(SELECT code FROM familles WHERE id=?)", (i,))
             c.execute(f'DELETE FROM {t} WHERE id=?', (i,)); return s.out(200, {'ok': 1})
 
 
