@@ -43,23 +43,22 @@ let me,T='dash',F=[],P=[],A=[],S=[],Y=[],CFG={classes:[],options:[]},q='',qc='',
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),2600)}
 async function api(m,u,b){const r=await fetch('/api/'+u,{method:m,headers:{'Content-Type':'application/json'},body:b===undefined?undefined:JSON.stringify(b)});
  const j=await r.json().catch(()=>({}));if(r.status==401&&u!='login'&&u!='me'){location.reload();return}if(!r.ok)throw new Error(j.error||'Une erreur est survenue');return j}
-async function boot(){try{me=await api('GET','me')}catch{return loginView()}await load();render()}
-async function load(){[F,P,A,S,Y,CFG]=await Promise.all([api('GET','familles'),api('GET','paiements'),api('GET','acces'),api('GET','eleves'),api('GET','payeurs'),api('GET','configuration')]);CLS=CFG.classes.map(x=>x.nom);}
+async function boot(){
+ try{
+  me=await api('GET','me');
+  await load();
+  render();
+ }catch(x){
+  if(!me){loginView(x.message==='Une erreur est survenue'?'':x.message);return;}
+  $('#app').innerHTML=`<div class="log"><div class="lc"><div class="brand"><span>🎓</span>Gestion scolaire</div><h3>Connexion réussie, mais chargement impossible</h3><p class="err">${E(x.message||'Erreur inconnue')}</p><button class="pri" id="retry" style="width:100%;justify-content:center">Réessayer</button><button class="b" id="logout-retry" style="width:100%;justify-content:center;margin-top:8px">Retour à la connexion</button></div></div>`;
+  $('#retry').onclick=()=>{me=null;boot()};
+  $('#logout-retry').onclick=async()=>{try{await api('POST','logout',{})}catch(e){}me=null;loginView()};
+ }
+}
+async function load(){[F,P,A,S,Y,CFG]=await Promise.all([api('GET','familles'),api('GET','paiements'),api('GET','acces'),api('GET','eleves'),api('GET','payeurs'),api('GET','configuration')]);CLS=(CFG.classes||[]).map(x=>x.nom);}
 async function reload(){await load();render()}
-function loginView(){$('#app').innerHTML=`<div class="log"><form class="lc" id="lf"><div class="brand"><span>🎓</span>Gestion scolaire</div><p>Connectez-vous pour accéder à votre espace.</p><label>Identifiant<input name="login" autofocus autocomplete="username"></label><label>Mot de passe<input name="password" type="password" autocomplete="current-password"></label><p class="err" id="le"></p><button class="pri" style="width:100%;justify-content:center">Se connecter</button></form></div>`;
- $('#lf').onsubmit=async e=>{
-    e.preventDefault();
-    const bouton=e.target.querySelector('button');
-    bouton.disabled=true;
-
-    try{
-        await api('POST','login',Object.fromEntries(new FormData(e.target)));
-        await boot();
-    }catch(x){
-        $('#le').textContent='Erreur : '+x.message;
-    }finally{
-        bouton.disabled=false;
-    }
+function loginView(message=''){$('#app').innerHTML=`<div class="log"><form class="lc" id="lf"><div class="brand"><span>🎓</span>Gestion scolaire</div><p>Connectez-vous pour accéder à votre espace.</p><label>Identifiant<input name="login" autofocus autocomplete="username" required></label><label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label><p class="err" id="le">${E(message)}</p><button class="pri" id="login-btn" style="width:100%;justify-content:center">Se connecter</button></form></div>`;
+ $('#lf').onsubmit=async e=>{e.preventDefault();const btn=$('#login-btn');btn.disabled=true;btn.textContent='Connexion…';$('#le').textContent='';try{await api('POST','login',Object.fromEntries(new FormData(e.target)));me=null;await boot()}catch(x){$('#le').textContent=x.message||'Échec de la connexion'}finally{if($('#login-btn')){btn.disabled=false;btn.textContent='Se connecter'}}};
 }
 function form(title,fields,v,save,hint){const d=$('#dlg');
  d.innerHTML=`<form><h2>${title}</h2>${hint?`<p class="hint">${hint}</p>`:''}<div class="fg">${fields.map(f=>`<label class="${f.f?'f':''}">${f.l}${f.s?`<select name="${f.k}">${f.s.map(o=>{const[a,b]=Array.isArray(o)?o:[o,o];return`<option value="${E(a)}"${a==(v[f.k]??'')?' selected':''}>${E(b)}</option>`}).join('')}</select>`:`<input name="${f.k}" type="${f.t||'text'}" step="any" value="${E(v[f.k])}" placeholder="${E(f.p||'')}">`}</label>`).join('')}</div><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;
