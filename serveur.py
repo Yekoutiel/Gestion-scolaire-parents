@@ -81,6 +81,9 @@ def save(c, t, d, id=None):
         else:
             try: r[k] = float(str(r[k]).replace(',', '.')); r[k] = int(r[k]) if k in INTS else r[k]
             except ValueError: raise ValueError(k + ' invalide')
+    if t == 'familles' and id is None and not r.get('code'):  # code famille automatique : F001, F002...
+        n = c.execute("SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM '[0-9]+') AS INT)),0)+1 AS n FROM familles WHERE code ~ '^F[0-9]+$'").fetchone()['n']
+        r['code'] = 'F%03d' % n
     pw = None
     if t == 'acces':
         if r.get('role', 'eleve') not in ('admin', 'eleve'): raise ValueError('role invalide')
