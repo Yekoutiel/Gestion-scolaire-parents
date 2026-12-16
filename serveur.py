@@ -2,7 +2,8 @@
 """Scolarite - serveur HTTP + base PostgreSQL (Neon).
 Variable obligatoire : DATABASE_URL (URL de connexion Neon). Optionnel : PORT (defaut 8000).
 Lancer :  python3 serveur.py"""
-import json, os, re, hashlib, secrets, hmac, sys, time, unicodedata, datetime as dt
+import json, os, re, hashlib, secrets, hmac, sys, time, unicodedata, datetime as dt, smtplib, ssl, html
+from email.message import EmailMessage
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -13,7 +14,7 @@ CL = ["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1ère",
 COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'mode'],
         'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
         'paiements': ['code', 'mois', 'montant', 'commentaire'],
-        'acces': ['login', 'nom', 'prenom', 'actif'],
+        'acces': ['login', 'nom', 'prenom', 'email', 'actif'],
         'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options']}
 NUM = {'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'montant', 'actif', 'principal'}
 INTS = {'nb_enfants', 'jour', 'actif', 'principal'}
@@ -122,6 +123,16 @@ def save(c, t, d, id=None):
         if id is None: r.setdefault('principal', 0)
 
     if t == 'acces':
+        email = str(r.get('email') or '').strip().lower()
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            raise ValueError('Adresse e-mail valide obligatoire pour chaque administrateur')
+        r['email'] = email
+        if id is None:
+            duplicate = c.execute("SELECT id FROM acces WHERE role='admin' AND LOWER(email)=LOWER(?)", (email,)).fetchone()
+        else:
+            duplicate = c.execute("SELECT id FROM acces WHERE role='admin' AND LOWER(email)=LOWER(?) AND id<>?", (email, id)).fetchone()
+        if duplicate:
+            raise ValueError('Cette adresse e-mail est deja utilisee par un autre administrateur')
         pw = d.get('password') or ''
         if id is None or pw:
             if len(pw) < 6: raise ValueError('Mot de passe : 6 caracteres minimum')
@@ -168,6 +179,11 @@ def save(c, t, d, id=None):
 
 def init():
     c = db(); c.execute(SCH)
+    # Recuperation de mot de passe et adresse email des administrateurs.
+    c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS email TEXT")
+    c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_token_hash TEXT")
+    c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_expires TIMESTAMPTZ")
+    c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_requested_at TIMESTAMPTZ")
     # Migration sans perte : ajoute les options aux eleves deja existants.
     c.execute("ALTER TABLE eleves ADD COLUMN IF NOT EXISTS options JSONB DEFAULT '{}'::jsonb")
     c.execute("UPDATE eleves SET options='{}'::jsonb WHERE options IS NULL")
@@ -186,12 +202,15 @@ def init():
         "INSERT INTO parametres_scolaires(type,nom,cle,actif) VALUES('option','Cantine','cantine',1) "
         "ON CONFLICT(cle) DO NOTHING"
     )
+    # Adresse de recuperation du compte administrateur historique, si elle n'est pas encore renseignee.
+    c.execute("UPDATE acces SET email='psysudparis@gmail.com' WHERE role='admin' AND email IS NULL")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS acces_admin_email_unique ON acces(LOWER(email)) WHERE role='admin' AND email IS NOT NULL")
     # Chaque famille existante conserve son responsable actuel comme payeur principal.
     c.execute("""INSERT INTO payeurs(code,nom,prenom,jour,mode,principal)
                  SELECT f.code,f.nom,f.prenom,f.jour,f.mode,1 FROM familles f
                  WHERE NOT EXISTS (SELECT 1 FROM payeurs p WHERE p.code=f.code)""")
     if not c.execute("SELECT 1 FROM acces WHERE role='admin'").fetchone():
-        c.execute("INSERT INTO acces(login,pw,role,nom,annee,defaut) VALUES('admin',?,'admin','Administrateur',?,1)", (hp('admin1234'), sy()))
+        c.execute("INSERT INTO acces(login,pw,role,nom,email,annee,defaut) VALUES('admin',?,'admin','Administrateur','psysudparis@gmail.com',?,1)", (hp('admin1234'), sy()))
         print("Compte administrateur cree : admin / admin1234  (a changer des la 1ere connexion)")
     for r in c.execute("SELECT * FROM acces WHERE role='eleve'").fetchall():  # anciens comptes eleves -> fiches eleves
         c.execute('INSERT INTO eleves(nom,prenom,classe,classe_prec,annee,redouble,famille,actif) VALUES(?,?,?,?,?,?,?,?)',
@@ -203,6 +222,35 @@ def init():
         for t in ('familles', 'paiements'):
             for r in s[t]: save(c, t, r)
     promote(c); c.commit(); c.close()
+
+
+def send_reset_email(to_email, reset_url):
+    """Envoie un lien de reinitialisation via un serveur SMTP configure dans Render."""
+    host = os.environ.get('SMTP_HOST', '').strip()
+    user = os.environ.get('SMTP_USER', '').strip()
+    password = os.environ.get('SMTP_PASSWORD', '')
+    sender = os.environ.get('MAIL_FROM', user).strip()
+    port = int(os.environ.get('SMTP_PORT', '587'))
+    if not all((host, user, password, sender)):
+        raise RuntimeError('Service e-mail non configure')
+    msg = EmailMessage()
+    msg['Subject'] = 'Reinitialisation de votre mot de passe - Gestion scolaire'
+    msg['From'] = sender
+    msg['To'] = to_email
+    msg.set_content('Vous avez demande la reinitialisation de votre mot de passe. Ce lien est valable 30 minutes et ne peut etre utilise qu’une seule fois :\n\n' + reset_url + '\n\nSi vous n’etes pas a l’origine de cette demande, ignorez ce message.')
+    msg.add_alternative(
+        '<p>Vous avez demande la reinitialisation de votre mot de passe.</p>'
+        '<p><a href="' + html.escape(reset_url, quote=True) + '">Choisir un nouveau mot de passe</a></p>'
+        '<p>Ce lien est valable 30 minutes et ne peut etre utilise qu’une seule fois.</p>'
+        '<p>Si vous n’etes pas a l’origine de cette demande, ignorez ce message.</p>',
+        subtype='html')
+    context = ssl.create_default_context()
+    with smtplib.SMTP(host, port, timeout=20) as server:
+        server.ehlo()
+        server.starttls(context=context)
+        server.ehlo()
+        server.login(user, password)
+        server.send_message(msg)
 
 
 class H(BaseHTTPRequestHandler):
@@ -233,7 +281,8 @@ class H(BaseHTTPRequestHandler):
         try:
             s.route(m, c); c.commit()
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e: c.rollback(); s.out(400, {'error': str(e)})
-        except psycopg2.IntegrityError: c.rollback(); s.out(409, {'error': 'Deja utilise (identifiant ou code en double)'})
+        except psycopg2.IntegrityError: c.rollback(); s.out(409, {'error': 'Deja utilise (identifiant, adresse e-mail ou code en double)'})
+        except RuntimeError as e: c.rollback(); s.out(503, {'error': str(e)})
         finally: c.close()
 
     def route(s, m, c):
@@ -249,6 +298,35 @@ class H(BaseHTTPRequestHandler):
                 time.sleep(.5); return s.out(401, {'error': 'Identifiant ou mot de passe incorrect'})
             t = secrets.token_urlsafe(24); SES[t] = (u['id'], time.time() + 8 * 3600)
             return s.out(200, {'ok': 1}, hdr=[('Set-Cookie', f'sid={t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800' + ('; Secure' if s.headers.get('X-Forwarded-Proto') == 'https' else ''))])
+        if p == ['forgot-password'] and m == 'POST':
+            email = str(b.get('email', '')).strip().lower()
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                raise ValueError('Adresse e-mail invalide')
+            account = c.execute("SELECT id,email FROM acces WHERE role='admin' AND actif=1 AND LOWER(email)=LOWER(?)", (email,)).fetchone()
+            # Meme reponse pour une adresse connue ou inconnue afin de ne pas reveler les comptes.
+            if account:
+                recent = c.execute("SELECT 1 FROM acces WHERE id=? AND reset_requested_at>NOW()-INTERVAL '60 seconds'", (account['id'],)).fetchone()
+                if not recent:
+                    token = secrets.token_urlsafe(32)
+                    token_hash = hashlib.sha256(token.encode()).hexdigest()
+                    c.execute("UPDATE acces SET reset_token_hash=?,reset_expires=NOW()+INTERVAL '30 minutes',reset_requested_at=NOW() WHERE id=?", (token_hash, account['id']))
+                    base = os.environ.get('APP_URL', 'https://gestion-l-ves-cole.onrender.com').rstrip('/')
+                    try:
+                        send_reset_email(account['email'], base + '/?reset=' + token)
+                    except Exception:
+                        c.execute("UPDATE acces SET reset_token_hash=NULL,reset_expires=NULL WHERE id=?", (account['id'],))
+                        raise RuntimeError('L’envoi du courriel est indisponible. Verifiez la configuration e-mail du serveur.')
+            return s.out(200, {'ok': 1, 'message': 'Si cette adresse correspond a un compte administrateur, un lien de reinitialisation vient d’etre envoye.'})
+        if p == ['reset-password'] and m == 'POST':
+            token = str(b.get('token', ''))
+            pw = str(b.get('password', ''))
+            if len(pw) < 6: raise ValueError('Mot de passe : 6 caracteres minimum')
+            token_hash = hashlib.sha256(token.encode()).hexdigest()
+            changed = c.execute("UPDATE acces SET pw=?,defaut=0,reset_token_hash=NULL,reset_expires=NULL,reset_requested_at=NULL WHERE reset_token_hash=? AND reset_expires>NOW() AND actif=1 AND role='admin' RETURNING id", (hp(pw), token_hash)).fetchone()
+            if not changed: raise ValueError('Ce lien est invalide ou a expire. Demandez un nouveau lien.')
+            for key, value in list(SES.items()):
+                if value[0] == changed['id']: SES.pop(key, None)
+            return s.out(200, {'ok': 1, 'message': 'Mot de passe reinitialise. Vous pouvez vous connecter.'})
         u = s.user(c)
         if not u: return s.out(401, {'error': 'Connexion requise'})
         if p == ['logout']:
