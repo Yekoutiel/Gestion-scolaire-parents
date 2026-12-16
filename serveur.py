@@ -12,13 +12,15 @@ URL = os.environ.get('DATABASE_URL', '')
 CL = ["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1ère", "Terminale"]  # ordre des classes
 COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'mensualite', 'jour', 'mode'],
         'paiements': ['code', 'mois', 'montant', 'commentaire'],
-        'acces': ['login', 'role', 'nom', 'prenom', 'classe', 'famille', 'actif']}
+        'acces': ['login', 'nom', 'prenom', 'actif'],
+        'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif']}
 NUM = {'nb_enfants', 'mensualite', 'jour', 'montant', 'actif'}
 INTS = {'nb_enfants', 'jour', 'actif'}
-NEED = {'familles': 'code', 'paiements': 'code', 'acces': 'login'}
+NEED = {'familles': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
 SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,jour INT,mode TEXT);
 CREATE TABLE IF NOT EXISTS paiements(id SERIAL PRIMARY KEY,code TEXT NOT NULL,mois TEXT,montant DOUBLE PRECISION,commentaire TEXT);
-CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);"""
+CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1);"""
 SES = {}
 
 
@@ -56,22 +58,14 @@ def slug(s):
 def promote(c):
     """Passage automatique en classe superieure a chaque nouvelle annee scolaire (1er septembre)."""
     y = sy()
-    for r in c.execute("SELECT id,classe,annee FROM acces WHERE role='eleve' AND annee<?", (y,)).fetchall():
+    for r in c.execute("SELECT id,classe,annee FROM eleves WHERE annee<?", (y,)).fetchall():
         if r['classe'] in CL:
             i, k = CL.index(r['classe']), y - r['annee']; n = i + k
-            c.execute("UPDATE acces SET classe=?,classe_prec=?,annee=? WHERE id=?",
+            c.execute("UPDATE eleves SET classe=?,classe_prec=?,annee=? WHERE id=?",
                       (CL[n] if n < len(CL) else 'Sorti', CL[min(n - 1, len(CL) - 1)], y, r['id']))
         else:
-            c.execute("UPDATE acces SET annee=? WHERE id=?", (y, r['id']))
+            c.execute("UPDATE eleves SET annee=? WHERE id=?", (y, r['id']))
     c.commit()
-
-
-def mklogin(c, r):
-    b = (slug(r.get('prenom')) + '.' + slug(r.get('nom'))).strip('.') or 'eleve'
-    l, i = b, 1
-    while c.execute('SELECT 1 FROM acces WHERE login=?', (l,)).fetchone():
-        i += 1; l = b + str(i)
-    return l
 
 
 def save(c, t, d, id=None):
@@ -84,24 +78,27 @@ def save(c, t, d, id=None):
     if t == 'familles' and id is None and not r.get('code'):  # code famille automatique : F001, F002...
         n = c.execute("SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM '[0-9]+') AS INT)),0)+1 AS n FROM familles WHERE code ~ '^F[0-9]+$'").fetchone()['n']
         r['code'] = 'F%03d' % n
-    pw = None
+    if t == 'familles' and id is None:
+        if not (r.get('nom') or r.get('prenom')): raise ValueError('nom ou prenom requis')
+        if r.get('nb_enfants') is None: r['nb_enfants'] = 1
     if t == 'acces':
-        if r.get('role', 'eleve') not in ('admin', 'eleve'): raise ValueError('role invalide')
+        pw = d.get('password') or ''
+        if id is None or pw:
+            if len(pw) < 6: raise ValueError('Mot de passe : 6 caracteres minimum')
+            r['pw'] = hp(pw); r['role'] = 'admin'
+            if id is not None: r['defaut'] = 0
+        if id is None: r['annee'] = sy()
+    if t == 'eleves':
         if id is None:
-            r.setdefault('role', 'eleve')
-            if not r.get('login'):
-                if not (r.get('nom') or r.get('prenom')): raise ValueError('nom ou identifiant requis')
-                r['login'] = mklogin(c, r)
-            pw = d.get('password') or secrets.token_urlsafe(6)
-            r.update(pw=hp(pw), annee=sy())
+            if not (r.get('nom') or r.get('prenom')): raise ValueError('nom ou prenom requis')
+            r.setdefault('nom', ''); r['annee'] = sy()
         else:
-            if d.get('password'): r['pw'] = hp(d['password']); r['defaut'] = 0
-            o = c.execute('SELECT classe FROM acces WHERE id=?', (id,)).fetchone()
+            o = c.execute('SELECT classe FROM eleves WHERE id=?', (id,)).fetchone()
             if o and 'classe' in r and r['classe'] != o['classe']: r['annee'] = sy()  # correction manuelle (ex. redoublant)
-    if (id is None or NEED[t] in r) and not r.get(NEED[t]): raise ValueError(NEED[t] + ' requis')
+    if t != 'eleves' and (id is None or NEED[t] in r) and not r.get(NEED[t]): raise ValueError(NEED[t] + ' requis')
     if id is None: c.execute(f"INSERT INTO {t}({','.join(r)}) VALUES({','.join('?' * len(r))})", list(r.values()))
     else: c.execute(f"UPDATE {t} SET {','.join(k + '=?' for k in r)} WHERE id=?", [*r.values(), id])
-    return pw
+    return r.get('code') if t == 'familles' else None
 
 
 def init():
@@ -109,6 +106,10 @@ def init():
     if not c.execute("SELECT 1 FROM acces WHERE role='admin'").fetchone():
         c.execute("INSERT INTO acces(login,pw,role,nom,annee,defaut) VALUES('admin',?,'admin','Administrateur',?,1)", (hp('admin1234'), sy()))
         print("Compte administrateur cree : admin / admin1234  (a changer des la 1ere connexion)")
+    for r in c.execute("SELECT * FROM acces WHERE role='eleve'").fetchall():  # anciens comptes eleves -> fiches eleves
+        c.execute('INSERT INTO eleves(nom,prenom,classe,classe_prec,annee,redouble,famille,actif) VALUES(?,?,?,?,?,?,?,?)',
+                  (r['nom'], r['prenom'], r['classe'], r['classe_prec'], r['annee'], r['redouble'], r['famille'], r['actif']))
+    c.execute("DELETE FROM acces WHERE role='eleve'")
     sd = os.path.join(D, 'seed.json')
     if os.path.exists(sd) and not c.execute('SELECT 1 FROM familles').fetchone():
         s = json.load(open(sd, encoding='utf-8'))
@@ -168,14 +169,8 @@ class H(BaseHTTPRequestHandler):
         promote(c)
         u = s.user(c)
         if p == ['me']:
-            r = {k: u[k] for k in ('id', 'login', 'role', 'nom', 'prenom', 'classe', 'famille', 'defaut', 'redouble')}
+            r = {k: u[k] for k in ('id', 'login', 'role', 'nom', 'prenom', 'defaut')}
             r.update(annee=sy(), classes=CL)
-            if u['role'] == 'eleve' and u['famille']:
-                f = c.execute('SELECT * FROM familles WHERE code=?', (u['famille'],)).fetchone()
-                if f:
-                    pay = c.execute('SELECT COALESCE(SUM(montant),0) AS s FROM paiements WHERE code=?', (f['code'],)).fetchone()['s']
-                    tot = (f['mensualite'] or 0) * 12 * (f['nb_enfants'] or 0)
-                    r['fam'] = dict(code=f['code'], total=tot, paye=pay, reste=tot - pay)
             return s.out(200, r)
         if p == ['password'] and m == 'PUT':
             if not ck(str(b.get('ancien', '')), u['pw']): raise ValueError('Ancien mot de passe incorrect')
@@ -185,21 +180,20 @@ class H(BaseHTTPRequestHandler):
         t = p[0]
         if t not in COLS: return s.out(404, {'error': 'introuvable'})
         if m == 'GET':
-            cols = 'id,' + ','.join(COLS[t]) + (',classe_prec,redouble,annee' if t == 'acces' else '')
+            cols = 'id,' + ','.join(COLS[t]) + (',classe_prec,redouble,annee' if t == 'eleves' else '')
             return s.out(200, [dict(r) for r in c.execute(f'SELECT {cols} FROM {t} ORDER BY id')])
-        if m == 'POST' and len(p) == 3 and t == 'acces' and p[2] == 'redouble':  # redoublement : retour a la classe precedente
-            r = c.execute('SELECT classe_prec FROM acces WHERE id=?', (p[1],)).fetchone()
+        if m == 'POST' and len(p) == 3 and t == 'eleves' and p[2] == 'redouble':  # redoublement : retour a la classe precedente
+            r = c.execute('SELECT classe_prec FROM eleves WHERE id=?', (p[1],)).fetchone()
             if not r or not r['classe_prec']: raise ValueError('Aucune classe precedente : modifiez la classe a la main')
-            c.execute("UPDATE acces SET classe=?,classe_prec='',redouble=redouble+1,annee=? WHERE id=?", (r['classe_prec'], sy(), p[1]))
+            c.execute("UPDATE eleves SET classe=?,classe_prec='',redouble=redouble+1,annee=? WHERE id=?", (r['classe_prec'], sy(), p[1]))
             return s.out(200, {'ok': 1})
         if m == 'POST':  # un ou plusieurs (import en masse)
             L, ok, err = (b if isinstance(b, list) else [b]), [], []
             for i, d in enumerate(L, 1):
                 c.execute('SAVEPOINT l')
                 try:
-                    pw = save(c, t, d)
-                    if t == 'acces': ok.append({'login': c.execute('SELECT login FROM acces ORDER BY id DESC LIMIT 1').fetchone()['login'], 'password': pw, 'nom': d.get('nom', ''), 'prenom': d.get('prenom', '')})
-                    else: ok.append({})
+                    pw = save(c, t, d)  # code famille genere pour les familles
+                    ok.append({'code': pw})
                     c.execute('RELEASE SAVEPOINT l')
                 except psycopg2.IntegrityError: c.execute('ROLLBACK TO SAVEPOINT l'); err.append(f'Ligne {i} : deja existant')
                 except (ValueError, KeyError) as e: c.execute('ROLLBACK TO SAVEPOINT l'); err.append(f'Ligne {i} : {e}')
@@ -207,8 +201,8 @@ class H(BaseHTTPRequestHandler):
             return s.out(200, {'crees': ok, 'erreurs': err})
         i = int(p[1])
         if m == 'PUT':
-            if t == 'acces' and i == u['id'] and (b.get('role', 'admin') != 'admin' or str(b.get('actif', 1)) == '0'):
-                raise ValueError('Vous ne pouvez pas retirer vos propres droits')
+            if t == 'acces' and i == u['id'] and str(b.get('actif', 1)) == '0':
+                raise ValueError('Vous ne pouvez pas desactiver votre propre compte')
             save(c, t, b, i); return s.out(200, {'ok': 1})
         if m == 'DELETE':
             if t == 'acces' and i == u['id']: raise ValueError('Vous ne pouvez pas supprimer votre propre compte')
