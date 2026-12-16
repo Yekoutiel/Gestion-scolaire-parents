@@ -14,7 +14,7 @@ COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'total_annuel', 'men
         'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
         'paiements': ['code', 'mois', 'montant', 'commentaire'],
         'acces': ['login', 'nom', 'prenom', 'actif'],
-        'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif']}
+        'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options']}
 NUM = {'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'montant', 'actif', 'principal'}
 INTS = {'nb_enfants', 'jour', 'actif', 'principal'}
 NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
@@ -22,7 +22,8 @@ SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNI
 CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom TEXT,prenom TEXT,jour INT,mode TEXT,principal INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paiements(id SERIAL PRIMARY KEY,code TEXT NOT NULL,mois TEXT,montant DOUBLE PRECISION,commentaire TEXT);
 CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);
-CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1);"""
+CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,options JSONB DEFAULT '{}'::jsonb);
+CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1);"""
 SES = {}
 
 
@@ -72,6 +73,12 @@ def promote(c):
 
 def save(c, t, d, id=None):
     r = {k: (d[k].strip() if isinstance(d[k], str) else d[k]) for k in COLS[t] if k in d}
+    if t == 'eleves':
+        opts = d.get('options', {})
+        if isinstance(opts, str):
+            try: opts = json.loads(opts)
+            except Exception: opts = {}
+        r['options'] = json.dumps(opts or {}, ensure_ascii=False)
     for k in NUM & r.keys():
         if r[k] in ('', None): r[k] = None
         else:
@@ -236,7 +243,9 @@ class H(BaseHTTPRequestHandler):
         u = s.user(c)
         if p == ['me']:
             r = {k: u[k] for k in ('id', 'login', 'role', 'nom', 'prenom', 'defaut')}
-            r.update(annee=sy(), classes=CL)
+            r.update(annee=sy())
+            r['classes'] = [x['nom'] for x in c.execute("SELECT nom FROM parametres_scolaires WHERE type='classe' AND actif=1 ORDER BY id").fetchall()]
+            r['options_eleves'] = [dict(x) for x in c.execute("SELECT nom,cle FROM parametres_scolaires WHERE type='option' AND actif=1 ORDER BY id").fetchall()]
             return s.out(200, r)
         if p == ['password'] and m == 'PUT':
             if not ck(str(b.get('ancien', '')), u['pw']): raise ValueError('Ancien mot de passe incorrect')
