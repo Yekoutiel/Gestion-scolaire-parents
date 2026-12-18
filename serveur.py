@@ -11,13 +11,13 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 D = os.path.dirname(os.path.abspath(__file__))
 URL = os.environ.get('DATABASE_URL', '')
 CL = ["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1ère", "Terminale"]  # ordre des classes
-COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'mode', 'pere', 'mere', 'nb_cantine', 'adresse', 'cp', 'ville', 'tel_domicile', 'tel_mere', 'tel_pere', 'adresse_mail', 'dette_n_1'],
+COLS = {'familles': ['code', 'nom', 'prenom', 'pere', 'mere', 'nb_enfants', 'nb_cantine', 'adresse', 'cp', 'ville', 'tel_domicile', 'tel_mere', 'tel_pere', 'email', 'dette_n1', 'total_annuel', 'mensualite', 'jour', 'mode'],
         'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
-        'paiements': ['code', 'mois', 'montant', 'commentaire', 'annee_scolaire'],
+        'paiements': ['code', 'mois', 'annee', 'montant', 'commentaire'],
         'acces': ['login', 'nom', 'prenom', 'email', 'actif'],
         'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options']}
-NUM = {'nb_cantine', 'dette_n_1', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'montant', 'annee_scolaire', 'actif', 'principal'}
-INTS = {'nb_cantine', 'nb_enfants', 'jour', 'annee_scolaire', 'actif', 'principal'}
+NUM = {'nb_enfants', 'nb_cantine', 'dette_n1', 'total_annuel', 'mensualite', 'jour', 'montant', 'annee', 'actif', 'principal'}
+INTS = {'nb_enfants', 'nb_cantine', 'jour', 'annee', 'actif', 'principal'}
 NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
 SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,total_annuel DOUBLE PRECISION,jour INT,mode TEXT);
 CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom TEXT,prenom TEXT,jour INT,mode TEXT,principal INT DEFAULT 0);
@@ -89,8 +89,9 @@ def save(c, t, d, id=None):
             except ValueError:
                 raise ValueError(k + ' invalide')
 
-    if t == 'paiements' and id is None and not r.get('annee_scolaire'):
-        r['annee_scolaire'] = sy()
+    if t == 'paiements' and r.get('annee') in (None, ''):
+        r['annee'] = dt.date.today().year
+
     if t == 'familles':
         if id is None and not r.get('code'):
             c.execute("SELECT pg_advisory_xact_lock(72419031)")
@@ -171,10 +172,10 @@ def save(c, t, d, id=None):
             code = old['code'] if old else None
         if id is None:
             c.execute("INSERT INTO payeurs(code,nom,prenom,jour,mode,principal) VALUES(?,?,?,?,?,1)",
-                      (code, r.get('nom'), r.get('prenom'), r.get('jour'), r.get('mode')))
+                      (code, r.get('nom'), r.get('pere') or r.get('prenom'), r.get('jour'), r.get('mode')))
         else:
             c.execute("UPDATE payeurs SET nom=?,prenom=?,jour=?,mode=? WHERE code=? AND principal=1",
-                      (r.get('nom'), r.get('prenom'), r.get('jour'), r.get('mode'), code))
+                      (r.get('nom'), r.get('pere') or r.get('prenom'), r.get('jour'), r.get('mode'), code))
         return code
     return None
 
@@ -215,6 +216,14 @@ def init():
     c.execute("UPDATE parametres_scolaires SET tarif=0 WHERE tarif IS NULL")
     c.execute("UPDATE parametres_scolaires SET periodicite='mois' WHERE periodicite IS NULL OR periodicite NOT IN ('mois','jour')")
     c.execute("UPDATE parametres_scolaires SET nb_jours=0 WHERE nb_jours IS NULL")
+    # Coordonnees des familles, cantine familiale et dette de l'annee precedente.
+    for col, typ in [('pere','TEXT'),('mere','TEXT'),('nb_cantine','INT DEFAULT 0'),('adresse','TEXT'),('cp','TEXT'),('ville','TEXT'),('tel_domicile','TEXT'),('tel_mere','TEXT'),('tel_pere','TEXT'),('email','TEXT'),('dette_n1','DOUBLE PRECISION DEFAULT 0')]:
+        c.execute(f"ALTER TABLE familles ADD COLUMN IF NOT EXISTS {col} {typ}")
+    c.execute("UPDATE familles SET nb_cantine=0 WHERE nb_cantine IS NULL")
+    c.execute("UPDATE familles SET dette_n1=0 WHERE dette_n1 IS NULL")
+    # Année civile associée à chaque paiement pour distinguer les exercices.
+    c.execute("ALTER TABLE paiements ADD COLUMN IF NOT EXISTS annee INT")
+    c.execute("UPDATE paiements SET annee=? WHERE annee IS NULL", (dt.date.today().year,))
     # Migration sans perte : ajoute les options aux eleves deja existants.
     c.execute("ALTER TABLE eleves ADD COLUMN IF NOT EXISTS options JSONB DEFAULT '{}'::jsonb")
     c.execute("UPDATE eleves SET options='{}'::jsonb WHERE options IS NULL")
@@ -222,19 +231,6 @@ def init():
     c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS total_annuel DOUBLE PRECISION")
     c.execute("UPDATE familles SET total_annuel=COALESCE(mensualite,0)*12*GREATEST(COALESCE(nb_enfants,1),1) WHERE total_annuel IS NULL")
     c.execute("UPDATE familles SET mensualite=total_annuel/12 WHERE total_annuel IS NOT NULL")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS pere TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS mere TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS nb_cantine INT DEFAULT 0")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS adresse TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS cp TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS ville TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS tel_domicile TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS tel_mere TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS tel_pere TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS adresse_mail TEXT")
-    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS dette_n_1 DOUBLE PRECISION DEFAULT 0")
-    c.execute("ALTER TABLE paiements ADD COLUMN IF NOT EXISTS annee_scolaire INT")
-    c.execute("UPDATE paiements SET annee_scolaire=? WHERE annee_scolaire IS NULL", (sy(),))
     # Configuration initiale : classes et option Cantine, sans doublons.
     for nom in CL:
         cle = slug(nom)
