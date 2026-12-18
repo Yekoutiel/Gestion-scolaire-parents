@@ -89,6 +89,8 @@ def save(c, t, d, id=None):
             except ValueError:
                 raise ValueError(k + ' invalide')
 
+    if t == 'paiements' and id is None and not r.get('annee_scolaire'):
+        r['annee_scolaire'] = sy()
     if t == 'familles':
         if id is None and not r.get('code'):
             c.execute("SELECT pg_advisory_xact_lock(72419031)")
