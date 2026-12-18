@@ -11,13 +11,13 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 D = os.path.dirname(os.path.abspath(__file__))
 URL = os.environ.get('DATABASE_URL', '')
 CL = ["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1ère", "Terminale"]  # ordre des classes
-COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'mode'],
+COLS = {'familles': ['code', 'nom', 'prenom', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'mode', 'pere', 'mere', 'nb_cantine', 'adresse', 'cp', 'ville', 'tel_domicile', 'tel_mere', 'tel_pere', 'adresse_mail', 'dette_n_1'],
         'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
-        'paiements': ['code', 'mois', 'montant', 'commentaire'],
+        'paiements': ['code', 'mois', 'montant', 'commentaire', 'annee_scolaire'],
         'acces': ['login', 'nom', 'prenom', 'email', 'actif'],
         'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options']}
-NUM = {'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'montant', 'actif', 'principal'}
-INTS = {'nb_enfants', 'jour', 'actif', 'principal'}
+NUM = {'nb_cantine', 'dette_n_1', 'nb_enfants', 'total_annuel', 'mensualite', 'jour', 'montant', 'annee_scolaire', 'actif', 'principal'}
+INTS = {'nb_cantine', 'nb_enfants', 'jour', 'annee_scolaire', 'actif', 'principal'}
 NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
 SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,total_annuel DOUBLE PRECISION,jour INT,mode TEXT);
 CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom TEXT,prenom TEXT,jour INT,mode TEXT,principal INT DEFAULT 0);
@@ -222,6 +222,19 @@ def init():
     c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS total_annuel DOUBLE PRECISION")
     c.execute("UPDATE familles SET total_annuel=COALESCE(mensualite,0)*12*GREATEST(COALESCE(nb_enfants,1),1) WHERE total_annuel IS NULL")
     c.execute("UPDATE familles SET mensualite=total_annuel/12 WHERE total_annuel IS NOT NULL")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS pere TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS mere TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS nb_cantine INT DEFAULT 0")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS adresse TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS cp TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS ville TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS tel_domicile TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS tel_mere TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS tel_pere TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS adresse_mail TEXT")
+    c.execute("ALTER TABLE familles ADD COLUMN IF NOT EXISTS dette_n_1 DOUBLE PRECISION DEFAULT 0")
+    c.execute("ALTER TABLE paiements ADD COLUMN IF NOT EXISTS annee_scolaire INT")
+    c.execute("UPDATE paiements SET annee_scolaire=? WHERE annee_scolaire IS NULL", (sy(),))
     # Configuration initiale : classes et option Cantine, sans doublons.
     for nom in CL:
         cle = slug(nom)
