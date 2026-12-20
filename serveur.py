@@ -15,16 +15,18 @@ COLS = {'familles': ['code', 'nom', 'prenom', 'pere', 'mere', 'nb_enfants', 'nb_
         'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
         'paiements': ['code', 'mois', 'annee', 'montant', 'commentaire'],
         'acces': ['login', 'nom', 'prenom', 'email', 'actif'],
-        'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options']}
-NUM = {'nb_enfants', 'nb_cantine', 'dette_n1', 'total_annuel', 'mensualite', 'jour', 'montant', 'annee', 'actif', 'principal'}
-INTS = {'nb_enfants', 'nb_cantine', 'jour', 'annee', 'actif', 'principal'}
-NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom'}
+        'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options'],
+        'cantine_jours': ['eleve_id', 'famille', 'mois', 'jours', 'commentaire']}
+NUM = {'nb_enfants', 'nb_cantine', 'dette_n1', 'total_annuel', 'mensualite', 'jour', 'montant', 'annee', 'actif', 'principal', 'eleve_id', 'jours'}
+INTS = {'nb_enfants', 'nb_cantine', 'jour', 'annee', 'actif', 'principal', 'eleve_id', 'jours'}
+NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'login', 'eleves': 'nom', 'cantine_jours': 'mois'}
 SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,total_annuel DOUBLE PRECISION,jour INT,mode TEXT);
 CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom TEXT,prenom TEXT,jour INT,mode TEXT,principal INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paiements(id SERIAL PRIMARY KEY,code TEXT NOT NULL,mois TEXT,montant DOUBLE PRECISION,commentaire TEXT);
 CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,options JSONB DEFAULT '{}'::jsonb);
-CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);"""
+CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS cantine_jours(id SERIAL PRIMARY KEY, eleve_id INT, famille TEXT NOT NULL, mois TEXT NOT NULL, jours INT DEFAULT 0, commentaire TEXT);"""
 SES = {}
 
 
@@ -152,6 +154,21 @@ def save(c, t, d, id=None):
         if r.get('famille') and not c.execute('SELECT 1 FROM familles WHERE code=?', (r['famille'],)).fetchone():
             raise ValueError('Code famille inconnu')
 
+    if t == 'cantine_jours':
+        if id is None or 'mois' in r:
+            if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', str(r.get('mois') or '')):
+                raise ValueError('Mois invalide (format AAAA-MM)')
+        if id is None and not r.get('jours'):
+            raise ValueError('Nombre de jours requis (différent de 0)')
+        if r.get('jours') is not None and abs(r['jours']) > 31:
+            raise ValueError('Entre -31 et 31 jours par mois')
+        if r.get('eleve_id'):
+            e = c.execute('SELECT famille FROM eleves WHERE id=?', (r['eleve_id'],)).fetchone()
+            if not e: raise ValueError('Élève inconnu')
+            if e['famille']: r['famille'] = e['famille']
+        if id is None and not c.execute('SELECT 1 FROM familles WHERE code=?', (r.get('famille'),)).fetchone():
+            raise ValueError('Code famille inconnu')
+
     if t != 'eleves' and (id is None or NEED[t] in r) and not r.get(NEED[t]):
         raise ValueError(NEED[t] + ' requis')
     if id is None:
@@ -214,7 +231,7 @@ def init():
     c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS periodicite TEXT DEFAULT 'mois'")
     c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS nb_jours INT DEFAULT 0")
     c.execute("UPDATE parametres_scolaires SET tarif=0 WHERE tarif IS NULL")
-    c.execute("UPDATE parametres_scolaires SET periodicite='mois' WHERE periodicite IS NULL OR periodicite NOT IN ('mois','jour')")
+    c.execute("UPDATE parametres_scolaires SET periodicite='mois' WHERE periodicite IS NULL OR periodicite NOT IN ('mois','jour','ouvres')")
     c.execute("UPDATE parametres_scolaires SET nb_jours=0 WHERE nb_jours IS NULL")
     # Coordonnees des familles, cantine familiale et dette de l'annee precedente.
     for col, typ in [('pere','TEXT'),('mere','TEXT'),('nb_cantine','INT DEFAULT 0'),('adresse','TEXT'),('cp','TEXT'),('ville','TEXT'),('tel_domicile','TEXT'),('tel_mere','TEXT'),('tel_pere','TEXT'),('email','TEXT'),('dette_n1','DOUBLE PRECISION DEFAULT 0')]:
@@ -443,7 +460,7 @@ class H(BaseHTTPRequestHandler):
             if typ == 'option':
                 tarif = _config_tarif(b.get('tarif', 0))
                 periodicite = str(b.get('periodicite', 'mois')).strip().lower()
-                if periodicite not in ('mois', 'jour'):
+                if periodicite not in ('mois', 'jour', 'ouvres'):
                     raise ValueError('Facturation invalide')
                 nb_jours = _config_jours(b.get('nb_jours', 0), periodicite)
                 c.execute(
@@ -470,7 +487,7 @@ class H(BaseHTTPRequestHandler):
                 raise ValueError('Le nom est obligatoire (60 caracteres maximum)')
             tarif = _config_tarif(b.get('tarif', 0))
             periodicite = str(b.get('periodicite', 'mois')).strip().lower()
-            if periodicite not in ('mois', 'jour'):
+            if periodicite not in ('mois', 'jour', 'ouvres'):
                 raise ValueError('Facturation invalide')
             nb_jours = _config_jours(b.get('nb_jours', 0), periodicite)
             c.execute("UPDATE parametres_scolaires SET nom=?,tarif=?,periodicite=?,nb_jours=? WHERE id=?",
@@ -518,11 +535,13 @@ class H(BaseHTTPRequestHandler):
                 if pr and pr['principal']: raise ValueError('Le payeur principal se modifie depuis la fiche famille')
             if t == 'acces' and i == u['id']: raise ValueError('Vous ne pouvez pas supprimer votre propre compte')
             if t == 'eleves':
+                c.execute('DELETE FROM cantine_jours WHERE eleve_id=?', (i,))
                 old = c.execute('SELECT famille FROM eleves WHERE id=?', (i,)).fetchone()
                 if old and old['famille']:
                     c.execute("UPDATE familles SET nb_enfants=(SELECT COUNT(*) FROM eleves WHERE famille=? AND actif=1 AND id<>?) WHERE code=?",
                               (old['famille'], i, old['famille']))
             if t == 'familles':
+                c.execute('DELETE FROM cantine_jours WHERE famille=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM paiements WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM payeurs WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute("UPDATE eleves SET famille='' WHERE famille=(SELECT code FROM familles WHERE id=?)", (i,))
