@@ -118,7 +118,7 @@ function fdet(id){const f=F.find(x=>x.id==id),d=$('#dlg'),L=P.filter(p=>p.code==
   <div class="card">
    <div class="fl"><b>Père</b><span>${E(f.pere||'—')}</span><span>📞 ${E(f.tel_pere||'—')}</span><span>✉️ ${E(f.email||'—')}</span></div>
    <div class="fl"><b>Mère</b><span>${E(f.mere||'—')}</span><span>📞 ${E(f.tel_mere||'—')}</span></div>
-   <div class="fl mu"><span>${E([f.adresse,f.cp,f.ville].filter(Boolean).join(' ')||'Adresse non renseignée')}</span><span>Domicile : ${E(f.tel_domicile||'—')}</span></div>
+   <div class="fl mu"><span>Domicile : ${E(f.tel_domicile||'')}</span><span>${E([f.adresse,f.cp,f.ville].filter(Boolean).join(' ')||'Adresse non renseignée')}</span></div>
    <div class="fl mu"><span>${E(f.code)}</span><span>${f.nb_enfants||0} enfant(s)</span><span>${eur(mensualite(f))}/mois</span><span>Cantine famille : ${Number(f.nb_cantine)||0}</span></div>
   </div>
   <div class="card"><b>Élèves</b>${es.length?`<div class="el">${es.map(x=>`<div><span>${E((x.prenom||'')+' '+(x.nom||''))}${x.classe?` <span class="pill nt">${E(x.classe)}</span>`:''}${actifEleve(x)?'':' <span class="pill ko">Parti</span>'}</span><span>${optPills(x)}</span></div>`).join('')}</div>`:'<div class="empty" style="padding:10px">Aucun élève rattaché.</div>'}</div>
