@@ -379,6 +379,40 @@ class H(BaseHTTPRequestHandler):
             r['classes'] = [x['nom'] for x in c.execute("SELECT nom FROM parametres_scolaires WHERE type='classe' AND actif=1 ORDER BY id").fetchall()]
             r['options_eleves'] = [dict(x) for x in c.execute("SELECT nom,cle FROM parametres_scolaires WHERE type='option' AND actif=1 ORDER BY id").fetchall()]
             return s.out(200, r)
+        if p == ['import-paiements'] and m == 'POST':
+            if not isinstance(b, dict) or not isinstance(b.get('lignes'), list):
+                raise ValueError('Liste de paiements invalide')
+            lignes = b['lignes']
+            if not lignes or len(lignes) > 5000:
+                raise ValueError('Import vide ou supérieur à 5000 paiements')
+            autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
+            prepares = []
+            vus = set()
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+            for n, ligne in enumerate(lignes, 1):
+                try:
+                    code = str(ligne['code']).strip()
+                    mois = str(ligne['mois']).strip()
+                    annee = int(ligne['annee'])
+                    montant = Decimal(str(ligne['montant']).replace(',', '.'))
+                    if not montant.is_finite() or montant <= 0 or montant > 10000000: raise ValueError()
+                    montant = int(montant.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+                    if not code or mois not in autorises or not 2000 <= annee <= 2100 or montant <= 0: raise ValueError()
+                except (KeyError, ValueError, TypeError, InvalidOperation):
+                    raise ValueError(f'Ligne {n} invalide')
+                key = (code, mois, annee)
+                if key in vus: raise ValueError(f'Doublon dans le fichier : {code} {mois} {annee}')
+                vus.add(key)
+                prepares.append((code, mois, annee, montant, str(ligne.get('commentaire') or '')[:500]))
+            c.execute('SELECT pg_advisory_xact_lock(72419032)')
+            codes = {r['code'] for r in c.execute('SELECT code FROM familles').fetchall()}
+            for code, mois, annee, montant, commentaire in prepares:
+                if code not in codes: raise ValueError('Famille inconnue : ' + code)
+                if c.execute('SELECT 1 FROM paiements WHERE code=? AND mois=? AND annee=? LIMIT 1', (code, mois, annee)).fetchone():
+                    raise ValueError(f'Paiement déjà existant : {code} {mois} {annee}. Aucun paiement importé.')
+            for code, mois, annee, montant, commentaire in prepares:
+                c.execute('INSERT INTO paiements(code,mois,annee,montant,commentaire) VALUES(?,?,?,?,?)', (code,mois,annee,montant,commentaire))
+            return s.out(200, {'ok':1,'importes':len(prepares)})
         if p == ['password'] and m == 'PUT':
             if not ck(str(b.get('ancien', '')), u['pw']): raise ValueError('Ancien mot de passe incorrect')
             if len(str(b.get('nouveau', ''))) < 6: raise ValueError('6 caracteres minimum')
