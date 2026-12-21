@@ -230,15 +230,18 @@ def _config_jours(value, periodicite):
 
 def init():
     c = db(); c.execute(SCH)
-        c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule BOOLEAN NOT NULL DEFAULT FALSE")
-c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule_le TIMESTAMPTZ")
-c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS motif_annulation TEXT DEFAULT ''")
+
+    c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule BOOLEAN NOT NULL DEFAULT FALSE")
+    c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule_le TIMESTAMPTZ")
+    c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS motif_annulation TEXT DEFAULT ''")
+
     # Recuperation de mot de passe et adresse email des administrateurs.
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS email TEXT")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS permissions JSONB")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_token_hash TEXT")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_expires TIMESTAMPTZ")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_requested_at TIMESTAMPTZ")
+
     # Tarification des options (migration additive, sans perte de donnees).
     c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS tarif DOUBLE PRECISION DEFAULT 0")
     c.execute("ALTER TABLE parametres_scolaires ADD COLUMN IF NOT EXISTS periodicite TEXT DEFAULT 'mois'")
