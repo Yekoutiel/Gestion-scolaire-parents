@@ -47,7 +47,7 @@ const MOIS='Septembre Octobre Novembre Décembre Janvier Février Mars Avril Mai
  const moisCourant=()=>MOIS[(new Date().getMonth()+4)%12];
  const anneeCalendrier=(m,y)=>y+(MOIS.indexOf(m)>=4?1:0);
  const anneeScolairePaiement=p=>Number(p.annee)-(MOIS.indexOf(p.mois)>=4?1:0);
-const MODES=['Virement bancaire','Prélèvement automatique','Carte bancaire','Chèque','Espèces','Paiement en ligne','Prélèvement sur salaire','Autres'];
+const MODES=['Virement bancaire','Prélèvement automatique','Carte bancaire','Chèque','Espèces','Paiement en ligne','Autres'];
 let CLS=['CP','CE1','CE2','CM1','CM2','6e','5e','4e','3e','2nde','1ère','Terminale','Sorti'];
 let me,T='dash',F=[],P=[],A=[],S=[],Y=[],CFG={classes:[],options:[]},AJ=[],q='',qc='',qs='',YM=(new Date().getMonth()>=8?new Date().getFullYear():new Date().getFullYear()-1),CJ=[],CM='';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),2600)}
@@ -251,7 +251,7 @@ function moisAnnee(){const y=me.annee;return Array.from({length:12},(_,i)=>{cons
 function ouvres(y,mi){let n=0;const N=new Date(y,mi+1,0).getDate();for(let d=1;d<=N;d++){const w=new Date(y,mi,d).getDay();if(w>0&&w<5)n++}return n}
 function adjE(a,key){return CJ.filter(r=>r.mois===key&&r.eleve_id&&r.eleve_id==a.id).reduce((s,r)=>s+(Number(r.jours)||0),0)}
 function adjF(code,key){return CJ.filter(r=>r.mois===key&&!r.eleve_id&&r.famille===code).reduce((s,r)=>s+(Number(r.jours)||0),0)}
-function baseJours(o,m){return o.periodicite==='ouvres'?ouvres(m.y,m.mi):o.periodicite==='jour'?(Number(o.nb_jours)||0):1}
+function baseJours(o,m){if(o.periodicite==='ouvres'){const debut=m.mi>=8?m.y:m.y-1;const M=Array.from({length:11},(_,i)=>{const mi=(8+i)%12,y=mi>=8?debut:debut+1;return{key:y+'-'+String(mi+1).padStart(2,'0'),y,mi}});const total=M.reduce((s,x)=>s+ouvres(x.y,x.mi),0);let avant=0;for(const x of M){const n=ouvres(x.y,x.mi),jours=Math.round((avant+n)*145/total)-Math.round(avant*145/total);if(x.key===m.key)return jours;avant+=n}return 0}return o.periodicite==='jour'?(Number(o.nb_jours)||0):1}
 function joursOpt(o,a,m){let d=baseJours(o,m);if(o.periodicite!=='mois'&&estCantine(o))d+=adjE(a,m.key)+adjF(a.famille,m.key);return d}
 function coutOpt(o,a,m){return(Number(o.tarif)||0)*Math.max(0,joursOpt(o,a,m))}
 const modeTxt=o=>o.periodicite==='ouvres'?'par jour · lundi–jeudi (vendredi et week-ends exclus)':o.periodicite==='jour'?`par jour · ${Number(o.nb_jours)||0} jours par mois`:'par mois';
