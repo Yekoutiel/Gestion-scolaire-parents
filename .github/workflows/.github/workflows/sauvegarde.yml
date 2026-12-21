@@ -1,0 +1,52 @@
+
+name: Sauvegarde quotidienne Neon
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * *"
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Installer PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client gzip
+
+      - name: Créer la sauvegarde
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip > sauvegarde.sql.gz
+          base64 -w 0 sauvegarde.sql.gz > sauvegarde.txt
+
+      - name: Envoyer vers Google Drive
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          with open("sauvegarde.txt") as f:
+              backup = f.read()
+
+          data = {
+              "token": os.environ["BACKUP_TOKEN"],
+              "filename": "sauvegarde-gestion-scolaire-" + __import__("datetime").datetime.now().strftime("%Y-%m-%d-%H%M") + ".sql.gz",
+              "backup": backup
+          }
+
+          req = urllib.request.Request(
+              os.environ["APPS_SCRIPT_URL"],
+              data=json.dumps(data).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST"
+          )
+
+          with urllib.request.urlopen(req) as response:
+              print(response.read().decode())
+          PY
