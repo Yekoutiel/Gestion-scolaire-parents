@@ -152,102 +152,41 @@ function edP(id,code,back){const v=P.find(p=>p.id==id)||{code:code||'',mois:mois
 async function del(t,id,msg){if(confirm(msg)){try{await api('DELETE',t+'/'+id);await reload();toast('Supprimé')}catch(x){alert(x.message)}}}
 function ajustementMois(f,m,y){return AJ.find(a=>a.code===f.code&&a.mois===m&&Number(a.annee)===Number(y))||{}}
 function montantMois(f,m,y){const a=ajustementMois(f,m,y);return a.montant!==null&&a.montant!==undefined&&a.montant!==''?Number(a.montant):mensualite(f)}
-
 function modeleMois(){
- const rows=[['Code famille','Année','Mois','Commentaire']];
- F.forEach(f=>MOIS.forEach(m=>{
-  rows.push([f.code,anneeCalendrier(m,YM),m,'']);
- }));
- csv('modele_commentaires_mensuels.csv',rows);
+ const abrevs=['sept','oct','nov','déc','janv','févr','mars','avr','mai','juin','juil','août'];
+ const rows=[['Code','Nom','Prénom du père',...MOIS.map((m,i)=>abrevs[i]+'-'+String(anneeCalendrier(m,YM)).slice(-2)),'Total reçu','COMMENTAIRE']];
+ F.forEach(f=>{const vals=MOIS.map(m=>payeMois(f,m,anneeCalendrier(m,YM)));rows.push([f.code,f.nom||'',f.pere||'',...vals,vals.reduce((a,v)=>a+v,0),commentaireAnnuel(f,YM)])});
+ csv('modele_affichage_des_mois_'+YM+'-'+(Number(YM)+1)+'.csv',rows)
 }
-
+function importerCommentairesMois(){
+ const d=$('#dlg');d.classList.add('wide');
+ d.innerHTML=`<form><h2>Importer les commentaires annuels</h2><p class="hint">Choisissez le CSV horizontal obtenu avec « Modèle CSV ». Seule la dernière colonne COMMENTAIRE sera enregistrée. Les montants, paiements et commentaires mensuels ne seront pas modifiés.</p><label>Fichier CSV<input id="cajfile" type="file" accept=".csv,.txt" required></label><p class="err" id="cajerr"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Importer les commentaires</button></div></form>`;
+ d.querySelector('form').onsubmit=async e=>{e.preventDefault();const err=$('#cajerr');try{
+  const file=$('#cajfile').files[0];if(!file)throw Error('Choisissez un fichier CSV');
+  const rows=parseImportCSV(await file.text());if(rows.length<2)throw Error('CSV vide');
+  const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const h=rows[0].map(norm),ci=h.indexOf('code'),ai=h.indexOf('commentaire');
+  if(ci<0||ai<0)throw Error('Le fichier doit contenir les colonnes Code et COMMENTAIRE.');
+  const moisNoms=['sept','oct','nov','dec','janv','fevr','mars','avr','mai','juin','juil','aout'];
+  const firstMonth=h.findIndex(x=>moisNoms.some(m=>x.startsWith(m)));
+  if(firstMonth<0)throw Error('Impossible de trouver la colonne septembre dans le tableau.');
+  const mh=String(rows[0][firstMonth]||'').trim().match(/(\d{2,4})$/);if(!mh)throw Error('Année scolaire introuvable dans les en-têtes des mois.');
+  let annee=Number(mh[1]);if(annee<100)annee+=2000;if(!Number.isInteger(annee)||annee<2000||annee>2100)throw Error('Année scolaire invalide.');
+  const lignes=[],vus=new Set();
+  for(let i=1;i<rows.length;i++){const r=rows[i];if(!r.some(x=>String(x).trim()))continue;const code=String(r[ci]||'').trim();if(!F.some(f=>f.code===code))throw Error('Famille inconnue à la ligne '+(i+1)+' : '+code);if(vus.has(code))throw Error('Famille en double dans le fichier : '+code);vus.add(code);lignes.push({code,annee,commentaire_annuel:String(r[ai]??'').slice(0,1000)})}
+  if(!lignes.length)throw Error('Aucune famille à importer');
+  const out=await api('POST','ajustements-mois/import',{commentaires_annuels_uniquement:true,lignes});
+  AJ=await api('GET','ajustements-mois');d.close();render();toast(out.importes+' commentaire(s) annuel(s) importé(s)');
+ }catch(x){err.textContent=x.message}};
+ d.showModal()
+}
 async function editerCommentaireAnnuel(code,annee){const f=F.find(x=>x.code===code);if(!f)return;const actuel=commentaireAnnuel(f,annee),d=$('#dlg');d.classList.remove('wide','mid');d.innerHTML=`<form><h2>Commentaire annuel — ${E(f.nom)} ${E(f.pere||'')}</h2><p class="hint">Ce commentaire est propre à cette famille et à l’année scolaire ${annee}-${Number(annee)+1}. Il est indépendant des commentaires mensuels.</p><label class="f">Commentaire annuel<textarea name="commentaire" rows="4" maxlength="1000">${E(actuel)}</textarea></label><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const commentaire=new FormData(e.target).get('commentaire')||'';await api('POST','ajustements-mois',{code,mois:'Commentaire annuel',annee,montant:null,commentaire});AJ=await api('GET','ajustements-mois');d.close();render();toast('Commentaire annuel enregistré')}catch(err){$('#fe').textContent=err.message}};d.showModal()}
 async function editerMois(code,mois,annee){const f=F.find(x=>x.code===code);if(!f)return;const a=AJ.find(x=>x.code===code&&x.mois===mois&&Number(x.annee)===Number(annee))||{};const d=$('#dlg');d.classList.remove('wide','mid');d.innerHTML=`<form><h2>${E(f.nom)} · ${mois} ${annee}</h2><p class="hint">Le montant personnalisé remplace la mensualité calculée uniquement pour ce mois. Laissez vide pour revenir au montant habituel.</p><div class="fg"><label class="f">Montant personnalisé (€)<input name="montant" type="number" min="0" step="0.01" value="${a.montant??''}" placeholder="${(Math.round(mensualite(f)*100)/100).toFixed(2)}"></label><label class="f">Commentaire du mois<textarea name="commentaire" rows="3" maxlength="500" placeholder="Commentaire indépendant du paiement">${E(a.commentaire||'')}</textarea></label></div><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));try{await api('POST','ajustements-mois',{code,mois,annee,montant:x.montant===''?null:Math.round(Number(x.montant)*100)/100,commentaire:x.commentaire});d.close();AJ=await api('GET','ajustements-mois');render();toast('Mois mis à jour')}catch(err){$('#fe').textContent=err.message}};d.showModal()}
-
-function importerCommentairesMois(){
- const d=$('#dlg');
- d.classList.add('wide');
- d.innerHTML=`<form>
- <h2>Importer les commentaires mensuels</h2>
- <p class="hint">CSV avec 4 colonnes : Code famille, Année, Mois, Commentaire. Une ligne par famille et par mois. Aucun montant ni commentaire annuel ne sera importé.</p>
- <label>Fichier CSV<input id="ajfile" type="file" accept=".csv,.txt" required></label>
- <p class="err" id="ajerr"></p>
- <div class="bt">
- <button type="button" class="b" onclick="dlg.close()">Annuler</button>
- <button class="pri">Importer les commentaires</button>
- </div>
- </form>`;
-
- d.querySelector('form').onsubmit=async e=>{
-  e.preventDefault();
-  const err=$('#ajerr');
-  try{
-   const file=$('#ajfile').files[0];
-   if(!file)throw Error('Choisissez un fichier CSV');
-
-   const rows=parseImportCSV(await file.text());
-   if(rows.length<2)throw Error('CSV vide');
-
-   const norm=x=>String(x||'').normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'').toLowerCase()
-    .replace(/[^a-z0-9]/g,'');
-
-   const h=rows[0].map(norm);
-   const idx=(...names)=>names.map(n=>h.indexOf(n)).find(i=>i>=0)??-1;
-
-   const ci=idx('codefamille','code');
-   const yi=idx('annee');
-   const mi=idx('mois');
-   const ni=idx('commentaire','commentairedumois');
-
-   if([ci,yi,mi,ni].some(x=>x<0))
-    throw Error('Colonnes attendues : Code famille, Année, Mois, Commentaire');
-
-   const lignes=[];
-   const vus=new Set();
-
-   for(let i=1;i<rows.length;i++){
-    const r=rows[i];
-    if(!r.some(x=>String(x).trim()))continue;
-
-    const code=String(r[ci]||'').trim();
-    const annee=Number(r[yi]);
-    const mois=String(r[mi]||'').trim();
-    const commentaire=String(r[ni]||'').slice(0,500);
-
-    if(!F.some(f=>f.code===code))
-     throw Error('Ligne '+(i+1)+' : famille inconnue ('+code+')');
-
-    if(!MOIS.includes(mois)||!Number.isInteger(annee)||annee<2000||annee>2100)
-     throw Error('Ligne '+(i+1)+' : année ou mois invalide');
-
-    const key=code+'|'+annee+'|'+mois;
-    if(vus.has(key))
-     throw Error('Doublon dans le fichier : '+code+' / '+mois+' '+annee);
-
-    vus.add(key);
-    lignes.push({code,annee,mois,montant:null,commentaire});
-   }
-
-   if(!lignes.length)throw Error('Aucun commentaire à importer');
-
-   const out=await api('POST','ajustements-mois/import',{
-    commentaires_uniquement:true,
-    lignes
-   });
-
-   AJ=await api('GET','ajustements-mois');
-   d.close();
-   render();
-   toast(out.importes+' commentaire(s) importé(s)');
-
-  }catch(x){
-   err.textContent=x.message;
-  }
- };
- d.showModal();
+function importMois(){
+ const d=$('#dlg');d.classList.add('wide');d.innerHTML=`<form><h2>Importer les montants et commentaires mensuels</h2><p class="hint">CSV au format : Code famille, Nom famille, Prénom du père, Année, Mois, Montant personnalisé, Commentaire du mois, Commentaire annuel. Une ligne par famille et par mois. Le commentaire annuel est enregistré pour toute l’année scolaire ; le commentaire du mois reste indépendant. Les colonnes Nom famille et Prénom du père sont informatives.</p><label>Fichier CSV<input id="ajfile" type="file" accept=".csv,.txt" required></label><p class="err" id="ajerr"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Importer</button></div></form>`;
+ d.querySelector('form').onsubmit=async e=>{e.preventDefault();const err=$('#ajerr');try{const file=$('#ajfile').files[0];if(!file)throw Error('Choisissez un fichier CSV');const rows=parseImportCSV(await file.text());if(rows.length<2)throw Error('CSV vide');const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');const h=rows[0].map(norm),idx=(...names)=>names.map(n=>h.indexOf(n)).find(i=>i>=0)??-1,ci=idx('codefamille','code'),yi=idx('annee'),mi=idx('mois'),vi=idx('montantpersonnalise'),ni=idx('commentairedumois','commentaire'),ai=idx('commentaireannuel');if([ci,yi,mi,vi,ni].some(x=>x<0))throw Error('Colonnes attendues : Code famille, Année, Mois, Montant personnalisé, Commentaire du mois (ou Commentaire)');const lignes=[];for(let i=1;i<rows.length;i++){const r=rows[i];if(!r.some(x=>String(x).trim()))continue;const code=String(r[ci]||'').trim(),annee=Number(r[yi]),mois=String(r[mi]||'').trim(),raw=String(r[vi]||'').trim(),montant=raw===''?null:Number(raw.replace(/\s/g,'').replace(',','.'));if(!F.some(f=>f.code===code)||!MOIS.includes(mois)||!Number.isInteger(annee)||annee<2000||annee>2100||(montant!==null&&(!Number.isFinite(montant)||montant<0)))throw Error('Ligne '+(i+1)+' invalide');lignes.push({code,annee,mois,montant,commentaire:String(r[ni]||'').slice(0,500),commentaire_annuel:ai<0?null:String(r[ai]||'').slice(0,500)})}if(!lignes.length)throw Error('Aucune ligne à importer');const out=await api('POST','ajustements-mois/import',{lignes});AJ=await api('GET','ajustements-mois');d.close();render();toast(out.importes+' ligne(s) importée(s)')}catch(x){err.textContent=x.message}};
+ d.showModal()
 }
-
 
 function payerMasse(){
  const d=$('#dlg');
@@ -395,7 +334,7 @@ function parseImportCSV(text){const first=text.replace(/^\uFEFF/,'').split(/\r?\
  function commentaireAnnuel(f,annee=YM){return AJ.find(a=>a.code===f.code&&a.mois==='Commentaire annuel'&&Number(a.annee)===Number(annee))?.commentaire||''}
 function exportMois(){const rows=[['Code','Nom','Prénom du père',...MOIS.map(m=>m+' '+anneeCalendrier(m,YM)),'Total reçu','Commentaire']];F.forEach(f=>{const vals=MOIS.map(m=>payeMois(f,m,anneeCalendrier(m,YM)));rows.push([f.code,f.nom||'',f.pere||'',...vals,vals.reduce((a,v)=>a+v,0),commentaireAnnuel(f,YM)])});csv('affichage_des_mois_'+YM+'-'+(Number(YM)+1)+'.csv',rows)}
 function defilerMois(sens){const el=$('#moisScroll');if(el)el.scrollBy({left:sens*500,behavior:'smooth'})}
-function moisView(){const encaisse=F.reduce((s,f)=>s+MOIS.reduce((a,m)=>a+payeMois(f,m,anneeCalendrier(m,YM)),0),0);return`<div class="ph"><div><h1>Affichage des mois</h1><p>Année scolaire <b>${YM} - ${YM+1}</b> · septembre à août</p></div><div class="tb" style="margin:0"><label>Année scolaire <input type="number" value="${YM}" min="2000" max="2100" style="width:110px" onchange="YM=Number(this.value)||me.annee;render()"></label><button class="b" onclick="exportMois()">${ic('dl')}Exporter</button><button class="b" onclick="modeleMois()">${ic('dl')}Modèle CSV</button><button class="pri" onclick="importerCommentairesMois()">${ic('up')}Importer commentaires</button><b>Encaissé : ${eur(encaisse)}</b></div></div><div class="card" style="padding:12px"><div class="tb" style="margin:0 0 10px;justify-content:flex-end"><button class="b" type="button" title="Défiler vers la gauche" onclick="defilerMois(-1)">←</button><button class="b" type="button" title="Défiler vers la droite" onclick="defilerMois(1)">→</button></div><div class="sc" id="moisScroll"><table><tr><th>Famille</th>${MOIS.map(m=>`<th>${m.slice(0,3)}<small class="mu" style="display:block">${anneeCalendrier(m,YM)}</small></th>`).join('')}<th>Total reçu</th><th>Commentaire</th></tr>${F.map(f=>{const total=MOIS.reduce((s,m)=>s+payeMois(f,m,anneeCalendrier(m,YM)),0),ca=commentaireAnnuel(f,YM);return`<tr><td><b>${E(f.nom)}</b><small class="mu" style="display:block">${E(f.code)} · Père : ${E(f.pere||'—')} · Attendu ${eur(mensualite(f))}/mois</small></td>${MOIS.map(m=>{const y=anneeCalendrier(m,YM),v=payeMois(f,m,y),d=detteMois(f,m,y),attendu=montantMois(f,m,y),r=attendu-v,a=ajustementMois(f,m,y);return`<td title="${m} ${y} : reçu ${eur(v)} / attendu ${eur(attendu)}" onclick="editerMois('${E(f.code)}','${m}',${y})" style="cursor:pointer"><span class="pill ${v>=attendu?'ok':v>0?'mid':'ko'}">${eur(v)}</span>${d?`<small class="neg" style="display:block">Dette ${eur(d)}</small>`:`<small class="mu" style="display:block">${r>0?'-'+eur(r):'OK'}</small>`}${a.commentaire?`<small style="display:block;margin-top:3px;max-width:130px;white-space:normal;color:var(--p)">${E(a.commentaire)}</small>`:''}</td>`}).join('')}<td><b>${eur(total)}</b></td><td onclick="editerCommentaireAnnuel('${E(f.code)}',${YM})" title="Modifier le commentaire annuel" style="cursor:pointer;min-width:170px">${ca?E(ca):'<span class="mu">+ Ajouter un commentaire</span>'}</td></tr>`}).join('')}</table></div></div><p class="hint">Cliquez sur une case mensuelle pour modifier son montant attendu et son commentaire du mois. Cliquez sur la dernière colonne pour modifier le commentaire annuel de la famille.</p>`}
+function moisView(){const encaisse=F.reduce((s,f)=>s+MOIS.reduce((a,m)=>a+payeMois(f,m,anneeCalendrier(m,YM)),0),0);return`<div class="ph"><div><h1>Affichage des mois</h1><p>Année scolaire <b>${YM} - ${YM+1}</b> · septembre à août</p></div><div class="tb" style="margin:0"><label>Année scolaire <input type="number" value="${YM}" min="2000" max="2100" style="width:110px" onchange="YM=Number(this.value)||me.annee;render()"></label><button class="b" onclick="exportMois()">${ic('dl')}Exporter</button><button class="b" onclick="modeleMois()">${ic('dl')}Modèle CSV</button><button class="b" onclick="importerCommentairesMois()">${ic('up')}Importer commentaires</button><button class="pri" onclick="importMois()">${ic('up')}Importer montants/commentaires</button><b>Encaissé : ${eur(encaisse)}</b></div></div><div class="card" style="padding:12px"><div class="tb" style="margin:0 0 10px;justify-content:flex-end"><button class="b" type="button" title="Défiler vers la gauche" onclick="defilerMois(-1)">←</button><button class="b" type="button" title="Défiler vers la droite" onclick="defilerMois(1)">→</button></div><div class="sc" id="moisScroll"><table><tr><th>Famille</th>${MOIS.map(m=>`<th>${m.slice(0,3)}<small class="mu" style="display:block">${anneeCalendrier(m,YM)}</small></th>`).join('')}<th>Total reçu</th><th>Commentaire</th></tr>${F.map(f=>{const total=MOIS.reduce((s,m)=>s+payeMois(f,m,anneeCalendrier(m,YM)),0),ca=commentaireAnnuel(f,YM);return`<tr><td><b>${E(f.nom)}</b><small class="mu" style="display:block">${E(f.code)} · Père : ${E(f.pere||'—')} · Attendu ${eur(mensualite(f))}/mois</small></td>${MOIS.map(m=>{const y=anneeCalendrier(m,YM),v=payeMois(f,m,y),d=detteMois(f,m,y),attendu=montantMois(f,m,y),r=attendu-v,a=ajustementMois(f,m,y);return`<td title="${m} ${y} : reçu ${eur(v)} / attendu ${eur(attendu)}" onclick="editerMois('${E(f.code)}','${m}',${y})" style="cursor:pointer"><span class="pill ${v>=attendu?'ok':v>0?'mid':'ko'}">${eur(v)}</span>${d?`<small class="neg" style="display:block">Dette ${eur(d)}</small>`:`<small class="mu" style="display:block">${r>0?'-'+eur(r):'OK'}</small>`}${a.commentaire?`<small style="display:block;margin-top:3px;max-width:130px;white-space:normal;color:var(--p)">${E(a.commentaire)}</small>`:''}</td>`}).join('')}<td><b>${eur(total)}</b></td><td onclick="editerCommentaireAnnuel('${E(f.code)}',${YM})" title="Modifier le commentaire annuel" style="cursor:pointer;min-width:170px">${ca?E(ca):'<span class="mu">+ Ajouter un commentaire</span>'}</td></tr>`}).join('')}</table></div></div><p class="hint">Cliquez sur une case mensuelle pour modifier son montant attendu et son commentaire du mois. Cliquez sur la dernière colonne pour modifier le commentaire annuel de la famille.</p>`}
 
 function sRows(){const L=S.filter(a=>JSON.stringify(a).toLowerCase().includes(q.toLowerCase())&&(!qc||a.classe==qc));if(!L.length)return`<div class="empty">${S.length?'Aucun résultat.':'Aucun élève pour le moment. Cliquez sur « Nouvel élève » pour commencer.'}</div>`;
  return`<table><tr><th>Élève</th><th>Classe</th><th>Famille</th>${CFG.options.map(o=>`<th>${E(o.nom)}</th>`).join('')}<th>État</th><th></th></tr>${L.map(a=>{const f=F.find(x=>x.code==a.famille),opts=optsEleve(a);return`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><div>${E((a.prenom||'')+' '+(a.nom||''))}</div></div></td><td>${a.classe?`<span class="pill nt">${E(a.classe)}</span>`:'<span class="mu">—</span>'}</td><td>${f?E(f.nom+' '+(f.prenom||''))+` <span class="mu">${E(f.code)}</span>`:'<span class="mu">—</span>'}</td>${CFG.options.map(o=>`<td><button type="button" class="pill opt-toggle ${opts[o.cle]?'ok':'gr'}" title="Cliquer pour passer de ${opts[o.cle]?'Oui à Non':'Non à Oui'}" aria-label="${E(o.nom)} : ${opts[o.cle]?'Oui':'Non'}. Cliquer pour changer" onclick="toggleOption(${a.id},'${E(o.cle)}')">${yesNo(!!opts[o.cle])}</button></td>`).join('')}<td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Inscrit':'Parti'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier la fiche" onclick="edS(${a.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('eleves',${a.id},'Supprimer cet élève ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
