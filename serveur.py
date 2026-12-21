@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,cla
 CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS cantine_jours(id SERIAL PRIMARY KEY, eleve_id INT, famille TEXT NOT NULL, mois TEXT NOT NULL, jours INT DEFAULT 0, commentaire TEXT);
 CREATE TABLE IF NOT EXISTS ajustements_mois(id SERIAL PRIMARY KEY, code TEXT NOT NULL, annee INT NOT NULL, mois TEXT NOT NULL, montant DOUBLE PRECISION, commentaire TEXT DEFAULT '', UNIQUE(code,annee,mois));
-CREATE TABLE IF NOT EXISTS cantine_paiements(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, date_paiement DATE, mode TEXT DEFAULT '', commentaire TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS cantine_paiements(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, date_paiement DATE, mode TEXT DEFAULT '', commentaire TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW(), annule BOOLEAN NOT NULL DEFAULT FALSE, annule_le TIMESTAMPTZ, motif_annulation TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS cantine_montants(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, UNIQUE(code,annee,mois));"""
 SES = {}
 
@@ -230,6 +230,9 @@ def _config_jours(value, periodicite):
 
 def init():
     c = db(); c.execute(SCH)
+        c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule BOOLEAN NOT NULL DEFAULT FALSE")
+c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule_le TIMESTAMPTZ")
+c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS motif_annulation TEXT DEFAULT ''")
     # Recuperation de mot de passe et adresse email des administrateurs.
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS email TEXT")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS permissions JSONB")
@@ -655,7 +658,7 @@ class H(BaseHTTPRequestHandler):
             autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
             if len(p) == 1 and m == 'GET':
                 return s.out(200, [dict(x) for x in c.execute(
-                    'SELECT id,code,mois,annee,montant,TO_CHAR(date_paiement,$$YYYY-MM-DD$$) AS date_paiement,mode,commentaire FROM cantine_paiements ORDER BY annee,mois,code,id'
+                    'SELECT id,code,mois,annee,montant,TO_CHAR(date_paiement,$$YYYY-MM-DD$$) AS date_paiement,mode,commentaire,annule,TO_CHAR(annule_le,$$YYYY-MM-DD HH24:MI$$) AS annule_le,motif_annulation FROM cantine_paiements ORDER BY annee,mois,code,id'
                 ).fetchall()])
             if len(p) == 2 and p[1] == 'import' and m == 'POST':
                 lignes = b.get('lignes') if isinstance(b, dict) else None
@@ -702,12 +705,32 @@ class H(BaseHTTPRequestHandler):
                     c.execute('INSERT INTO cantine_paiements(code,mois,annee,montant,date_paiement,mode,commentaire) VALUES(?,?,?,?,?,?,?)',
                               (code,mois,annee,montant,date_paiement,str(ligne.get('mode') or '')[:80],str(ligne.get('commentaire') or '')[:500]))
                 return s.out(200, {'ok':1,'crees':len(lignes)})
+                                if len(p) == 3 and p[2] == 'annuler' and m == 'POST':
+                try:
+                    pid = int(p[1])
+                except ValueError:
+                    raise ValueError('Identifiant invalide')
+                motif = str(b.get('motif') or '').strip()[:500]
+                paiement = c.execute(
+                    'SELECT id,annule FROM cantine_paiements WHERE id=?',
+                    (pid,)
+                ).fetchone()
+                if not paiement:
+                    return s.out(404, {'error':'Paiement introuvable'})
+                if paiement['annule']:
+                    raise ValueError('Ce paiement est déjà annulé')
+                c.execute(
+                    "UPDATE cantine_paiements SET annule=TRUE,annule_le=NOW(),motif_annulation=? WHERE id=?",
+                    (motif,pid)
+                )
+                return s.out(200, {'ok':1})
             if len(p) == 2:
                 try: pid = int(p[1])
                 except ValueError: raise ValueError('Identifiant invalide')
                 if m == 'PUT':
-                    old = c.execute('SELECT id FROM cantine_paiements WHERE id=?',(pid,)).fetchone()
+                    old = c.execute('SELECT id,annule FROM cantine_paiements WHERE id=?',(pid,)).fetchone()
                     if not old: return s.out(404, {'error':'Paiement introuvable'})
+                            if old['annule']: raise ValueError('Impossible de modifier un paiement annulé')
                     code = str(b.get('code') or '').strip()
                     mois = str(b.get('mois') or '').strip()
                     try:
@@ -721,8 +744,7 @@ class H(BaseHTTPRequestHandler):
                               (code,mois,annee,montant,date_paiement,str(b.get('mode') or '')[:80],str(b.get('commentaire') or '')[:500],pid))
                     return s.out(200, {'ok':1})
                 if m == 'DELETE':
-                    c.execute('DELETE FROM cantine_paiements WHERE id=?',(pid,))
-                    return s.out(200, {'ok':1})
+                    return s.out(400, {'error':'Suppression interdite. Utilisez la fonction Annuler.'})
             return s.out(404, {'error':'introuvable'})
         t = p[0]
         if t not in COLS: return s.out(404, {'error': 'introuvable'})
