@@ -14,7 +14,7 @@ CL = ["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1ère",
 COLS = {'familles': ['code', 'nom', 'prenom', 'pere', 'mere', 'nb_enfants', 'nb_cantine', 'adresse', 'cp', 'ville', 'tel_domicile', 'tel_mere', 'tel_pere', 'email', 'dette_n1', 'total_annuel', 'mensualite', 'jour', 'mode'],
         'payeurs': ['code', 'nom', 'prenom', 'jour', 'mode', 'principal'],
         'paiements': ['code', 'mois', 'annee', 'montant', 'commentaire'],
-        'acces': ['login', 'nom', 'prenom', 'email', 'actif'],
+        'acces': ['login', 'nom', 'prenom', 'email', 'actif', 'permissions'],
         'eleves': ['nom', 'prenom', 'classe', 'famille', 'actif', 'options'],
         'cantine_jours': ['eleve_id', 'famille', 'mois', 'jours', 'commentaire']}
 NUM = {'nb_enfants', 'nb_cantine', 'dette_n1', 'total_annuel', 'mensualite', 'jour', 'montant', 'annee', 'actif', 'principal', 'eleve_id', 'jours'}
@@ -23,7 +23,7 @@ NEED = {'familles': 'code', 'payeurs': 'code', 'paiements': 'code', 'acces': 'lo
 SCH = """CREATE TABLE IF NOT EXISTS familles(id SERIAL PRIMARY KEY,code TEXT UNIQUE NOT NULL,nom TEXT,prenom TEXT,nb_enfants INT DEFAULT 1,mensualite DOUBLE PRECISION DEFAULT 0,total_annuel DOUBLE PRECISION,jour INT,mode TEXT);
 CREATE TABLE IF NOT EXISTS payeurs(id SERIAL PRIMARY KEY,code TEXT NOT NULL,nom TEXT,prenom TEXT,jour INT,mode TEXT,principal INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paiements(id SERIAL PRIMARY KEY,code TEXT NOT NULL,mois TEXT,montant DOUBLE PRECISION,commentaire TEXT);
-CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NULL,pw TEXT NOT NULL,role TEXT DEFAULT 'eleve',nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,defaut INT DEFAULT 0,permissions JSONB);
 CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,options JSONB DEFAULT '{}'::jsonb);
 CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS cantine_jours(id SERIAL PRIMARY KEY, eleve_id INT, famille TEXT NOT NULL, mois TEXT NOT NULL, jours INT DEFAULT 0, commentaire TEXT);
@@ -130,6 +130,12 @@ def save(c, t, d, id=None):
         if id is None: r.setdefault('principal', 0)
 
     if t == 'acces':
+        perms = d.get('permissions')
+        if perms is not None:
+            allowed_tabs = {'dash','fam','eleves','cantine','suivi','mois','acces'}
+            if not isinstance(perms, dict) or set(perms) - allowed_tabs or any(v not in ('none','view','edit') for v in perms.values()):
+                raise ValueError('Droits d’accès invalides')
+            r['permissions'] = json.dumps(perms, ensure_ascii=False)
         email = str(r.get('email') or '').strip().lower()
         if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
             raise ValueError('Adresse e-mail valide obligatoire pour chaque administrateur')
@@ -225,6 +231,7 @@ def init():
     c = db(); c.execute(SCH)
     # Recuperation de mot de passe et adresse email des administrateurs.
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS email TEXT")
+    c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS permissions JSONB")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_token_hash TEXT")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_expires TIMESTAMPTZ")
     c.execute("ALTER TABLE acces ADD COLUMN IF NOT EXISTS reset_requested_at TIMESTAMPTZ")
@@ -394,10 +401,27 @@ class H(BaseHTTPRequestHandler):
         u = s.user(c)
         if p == ['me']:
             r = {k: u[k] for k in ('id', 'login', 'role', 'nom', 'prenom', 'defaut')}
-            r.update(annee=sy())
+            raw = u['permissions'] if 'permissions' in u.keys() else None
+            try: rights = (json.loads(raw) if isinstance(raw, str) else raw) if raw else None
+            except Exception: rights = None
+            r.update(annee=sy(), permissions=rights)
             r['classes'] = [x['nom'] for x in c.execute("SELECT nom FROM parametres_scolaires WHERE type='classe' AND actif=1 ORDER BY id").fetchall()]
             r['options_eleves'] = [dict(x) for x in c.execute("SELECT nom,cle FROM parametres_scolaires WHERE type='option' AND actif=1 ORDER BY id").fetchall()]
             return s.out(200, r)
+        # Droits par onglet : le contrôle est fait côté serveur, pas seulement dans l'interface.
+        raw_rights = u['permissions'] if 'permissions' in u.keys() else None
+        try: rights = (json.loads(raw_rights) if isinstance(raw_rights, str) else raw_rights) if raw_rights else None
+        except Exception: rights = None
+        if rights is not None:
+            resource = p[0] if p else ''
+            tab = {'familles':'fam','payeurs':'fam','eleves':'eleves','cantine_jours':'cantine','cantine-paiements':'cantine',
+                   'paiements':'suivi','import-paiements':'suivi','ajustements-mois':'mois'}.get(resource)
+            if resource in ('configuration','acces'):
+                tab = 'acces'
+            if tab:
+                level = rights.get(tab, 'none')
+                if level == 'none': return s.out(403, {'error':'Vous n’avez pas accès à cet onglet'})
+                if m != 'GET' and level != 'edit': return s.out(403, {'error':'Accès en lecture seule : modification interdite'})
         if p == ['import-paiements'] and m == 'POST':
             if not isinstance(b, dict) or not isinstance(b.get('lignes'), list):
                 raise ValueError('Liste de paiements invalide')
