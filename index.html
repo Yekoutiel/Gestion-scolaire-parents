@@ -146,9 +146,44 @@ function pRows(){const L=[...P].reverse().filter(p=>paiementVisibleAnnee(p)&&(!q
  return`<table><tr><th>Famille</th><th>Mois</th><th>Année</th><th>Montant</th><th>Commentaire</th><th></th></tr>${L.map(p=>{const f=F.find(x=>x.code==p.code)||{};return`<tr><td>${E(f.nom)} ${E(f.prenom)} <span class="mu">${E(p.code)}</span></td><td>${E(p.mois)}</td><td>${E(p.annee||'—')}</td><td><b>${p.montant==null?'—':eur(p.montant)}</b></td><td class="mu">${E(p.commentaire)}</td><td style="white-space:nowrap"><button class="ib" title="Modifier" onclick="edP(${p.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('paiements',${p.id},'Supprimer ce paiement ?')">${ic('trash')}</button></td></tr>`}).join('')}</table>`}
 function suivi(){return`<div class="ph"><div><h1>Paiements</h1><p>Historique des paiements · année scolaire ${YM}-${YM+1}</p></div><div class="tb" style="margin:0"><label>Année scolaire <input type="number" value="${YM}" min="2000" max="2100" style="width:110px" onchange="YM=Number(this.value)||me.annee;render()"></label><button class="b" onclick="exportPaiements()">${ic('dl')}Exporter</button><button class="b" onclick="payerMasse()">${ic('up')}Paiements en masse</button><button class="b" onclick="importMois()">${ic('up')}Import CSV</button><button class="pri" onclick="edP()">${ic('plus')}Nouveau paiement</button></div></div>
  <div class="card"><div class="tb"><select onchange="qs=this.value;$('#lst').innerHTML=pRows()"><option value="">Toutes les familles</option>${F.map(f=>`<option value="${E(f.code)}">${E(f.nom)} ${E(f.prenom)}</option>`).join('')}</select><select onchange="qc=this.value;$('#lst').innerHTML=pRows()"><option value="">Tous les mois</option><option>N-1</option>${MOIS.map(m=>`<option>${m}</option>`).join('')}</select></div><div class="sc" id="lst">${pRows()}</div></div>`}
-function edP(id,code,back){const v=P.find(p=>p.id==id)||{code:code||'',mois:moisCourant(),annee:new Date().getFullYear()};form(id?'Modifier le paiement':'Nouveau paiement',[{k:'code',l:'Famille',s:F.map(f=>[f.code,`${f.nom} ${f.pere||f.prenom||''} (${f.code})`]),f:1},{k:'mois',l:'Mois ou dette',s:[['N-1','N-1 · dette de l’année précédente'],...MOIS]},{k:'annee',l:'Année',t:'number'},{k:'montant',l:'Montant payé (€)',t:'number'},{k:'commentaire',l:'Commentaire (relance, date…)',f:1}],v,async o=>{if(o.mois==='N-1'&&!String(o.commentaire||'').trim())o.commentaire='Règlement dette N-1';await api(id?'PUT':'POST','paiements'+(id?'/'+id:''),o);await load();render();if(back){$('#dlg').dataset.keep=1;fdet(back)}toast('Paiement enregistré')},'<span id="n1info"></span>');
- const fm=$('#dlg').querySelector('form'),upd=()=>{const el=$('#n1info'),on=fm.elements.mois.value==='N-1';el.parentNode.style.display=on?'':'none';if(on)el.innerHTML=n1Info(fm.elements.code.value,fm.elements.montant.value,id)};
- ['code','mois','montant'].forEach(k=>{fm.elements[k].addEventListener('input',upd);fm.elements[k].addEventListener('change',upd)});upd()}
+function edP(id,code,back){
+ const v=P.find(p=>p.id==id)||{
+  code:code||'',
+  mois:moisCourant(),
+  annee:new Date().getFullYear()
+ };
+ form(id?'Modifier le paiement':'Nouveau paiement',[
+  {k:'code',l:'Famille',s:F.map(f=>[f.code,`${f.nom} ${f.pere||f.prenom||''} (${f.code})`]),f:1},
+  {k:'mois',l:'Mois ou dette',s:[['N-1','N-1 · dette de l’année précédente'],...MOIS]},
+  {k:'annee',l:'Année',t:'number'},
+  {k:'mode',l:'Mode de paiement',s:['',...MODES],f:1},
+  {k:'montant',l:'Montant payé (€)',t:'number'},
+  {k:'commentaire',l:'Commentaire (relance, date…)',f:1}
+ ],v,async o=>{
+  if(o.mois==='N-1'&&!String(o.commentaire||'').trim())o.commentaire='Règlement dette N-1';
+  await api(id?'PUT':'POST','paiements'+(id?'/'+id:''),o);
+  await load();
+  render();
+  if(back){
+   $('#dlg').dataset.keep=1;
+   fdet(back)
+  }
+  toast('Paiement enregistré')
+ },'<span id="n1info"></span>');
+
+ const fm=$('#dlg').querySelector('form');
+ const upd=()=>{
+  const el=$('#n1info');
+  const on=fm.elements.mois.value==='N-1';
+  el.parentNode.style.display=on?'':'none';
+  if(on)el.innerHTML=n1Info(fm.elements.code.value,fm.elements.montant.value,id)
+ };
+ ['code','mois','montant'].forEach(k=>{
+  fm.elements[k].addEventListener('input',upd);
+  fm.elements[k].addEventListener('change',upd)
+ });
+ upd()
+}
 async function del(t,id,msg){if(confirm(msg)){try{await api('DELETE',t+'/'+id);await reload();toast('Supprimé')}catch(x){alert(x.message)}}}
 function ajustementMois(f,m,y){return AJ.find(a=>a.code===f.code&&a.mois===m&&Number(a.annee)===Number(y))||{}}
 function montantMois(f,m,y){const a=ajustementMois(f,m,y);return a.montant!==null&&a.montant!==undefined&&a.montant!==''?Number(a.montant):mensualite(f)}
