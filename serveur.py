@@ -430,6 +430,7 @@ class H(BaseHTTPRequestHandler):
             if not lignes or len(lignes) > 5000:
                 raise ValueError('Import vide ou supérieur à 5000 paiements')
             autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
+            remplacer = bool(b.get('remplacer_mois'))
             prepares = []
             vus = set()
             from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -439,9 +440,9 @@ class H(BaseHTTPRequestHandler):
                     mois = str(ligne['mois']).strip()
                     annee = int(ligne['annee'])
                     montant = Decimal(str(ligne['montant']).replace(',', '.'))
-                    if not montant.is_finite() or abs(montant) > 10000000 or montant == 0: raise ValueError()
+                    if not montant.is_finite() or montant < 0 or montant > 10000000 or (montant == 0 and not remplacer): raise ValueError()
                     montant = float(montant.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
-                    if not code or mois not in autorises or not 2000 <= annee <= 2100 or montant == 0: raise ValueError()
+                    if not code or mois not in autorises or not 2000 <= annee <= 2100: raise ValueError()
                 except (KeyError, ValueError, TypeError, InvalidOperation):
                     raise ValueError(f'Ligne {n} invalide')
                 key = (code, mois, annee)
@@ -452,10 +453,13 @@ class H(BaseHTTPRequestHandler):
             codes = {r['code'] for r in c.execute('SELECT code FROM familles').fetchall()}
             for code, mois, annee, montant, commentaire in prepares:
                 if code not in codes: raise ValueError('Famille inconnue : ' + code)
-                if c.execute('SELECT 1 FROM paiements WHERE code=? AND mois=? AND annee=? LIMIT 1', (code, mois, annee)).fetchone():
+                if not remplacer and c.execute('SELECT 1 FROM paiements WHERE code=? AND mois=? AND annee=? LIMIT 1', (code, mois, annee)).fetchone():
                     raise ValueError(f'Paiement déjà existant : {code} {mois} {annee}. Aucun paiement importé.')
             for code, mois, annee, montant, commentaire in prepares:
-                c.execute('INSERT INTO paiements(code,mois,annee,montant,commentaire) VALUES(?,?,?,?,?)', (code,mois,annee,montant,commentaire))
+                if remplacer:
+                    c.execute('DELETE FROM paiements WHERE code=? AND mois=? AND annee=?', (code, mois, annee))
+                if montant > 0:
+                    c.execute('INSERT INTO paiements(code,mois,annee,montant,commentaire) VALUES(?,?,?,?,?)', (code,mois,annee,montant,commentaire))
             return s.out(200, {'ok':1,'importes':len(prepares)})
         if p == ['password'] and m == 'PUT':
             if not ck(str(b.get('ancien', '')), u['pw']): raise ValueError('Ancien mot de passe incorrect')
