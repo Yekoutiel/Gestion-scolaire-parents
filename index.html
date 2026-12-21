@@ -377,13 +377,84 @@ function bulkS(){const d=$('#dlg');const optHelp=CFG.options.map(o=>o.nom).join(
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const L=parseS($('#ta').value);if(!L.length)throw new Error('Aucune ligne à importer');const r=await api('POST','eleves',L);await reload();const c=r.crees||[],er=r.erreurs||[];d.innerHTML=`<h2>${c.length} élève(s) importé(s)</h2>${er.length?`<p class="neg">${er.length} ligne(s) ignorée(s) :<br>${er.map(E).join('<br>')}</p>`:''}<div class="bt"><button class="pri" onclick="dlg.close()">Fermer</button></div>`}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 function acces(){return`<div class="ph"><div><h1>Accès et paramètres scolaires</h1><p>Comptes autorisés, classes et options disponibles pour les élèves</p></div><button class="pri" onclick="edA()">${ic('plus')}Nouvel accès</button></div>
  <div class="card sc">${A.length?`<table><tr><th>Identifiant</th><th>Nom</th><th>E-mail</th><th>État</th><th></th></tr>${A.map(a=>`<tr><td><div class="who"><div class="av">${E(ini(a))}</div><b>${E(a.login)}</b></div></td><td>${E((a.prenom||'')+' '+(a.nom||''))}</td><td>${E(a.email||'—')}</td><td><span class="pill ${a.actif?'ok':'ko'}">${a.actif?'Actif':'Désactivé'}</span></td><td style="white-space:nowrap"><button class="ib" title="Modifier" onclick="edA(${a.id})">${ic('edit')}</button><button class="ib d" title="Supprimer" onclick="del('acces',${a.id},'Supprimer cet accès ?')">${ic('trash')}</button></td></tr>`).join('')}</table>`:'<div class="empty">Aucun accès.</div>'}
- <p class="mu" style="font-size:13px;margin:14px 0 0">ℹ️ Les élèves n'ont pas d'accès. Chaque personne ci-dessus peut tout consulter et modifier.</p></div>
+ <p class="mu" style="font-size:13px;margin:14px 0 0">
+ℹ️ Les droits de chaque utilisateur sont définis individuellement : aucun accès, visualisation ou modification.
+</p></div>
  <div class="card"><h3>Classes</h3><p class="hint">Ajoutez les classes utilisées dans les fiches élèves et les filtres.</p><div class="tb"><input id="newclasse" placeholder="Ex. Petite section" style="max-width:320px"><button class="b" onclick="addConfig('classes','newclasse')">${ic('plus')}Ajouter une classe</button></div><div class="tb">${CFG.classes.map(x=>`<span class="pill nt">${E(x.nom)} <button class="ib d" onclick="delConfig(${x.id},'cette classe')" title="Retirer">×</button></span>`).join('')}</div></div>
  <div class="card"><h3>Options des élèves</h3><p class="hint">Définissez un tarif mensuel ou journalier. En facturation journalière, le tarif est multiplié par le nombre de jours saisi. En facturation par jour ouvré, tous les jours du lundi au jeudi de chaque mois sont comptés (vendredi et week-ends exclus) ; vous pouvez ensuite ajouter ou retirer des jours par élève ou par famille depuis l’onglet Cantine. Le montant est ensuite ajouté automatiquement pour chaque élève inscrit à l’option.</p><div class="tb"><button class="pri" onclick="edOption()">${ic('plus')}Ajouter une option</button></div><div class="sc"><table><tr><th>Option</th><th>Tarif</th><th>Facturation</th><th>Jours / mois</th><th></th></tr>${CFG.options.map(x=>`<tr><td><b>${E(x.nom)}</b></td><td>${eur(Number(x.tarif)||0)}</td><td>${x.periodicite==='ouvres'?'Par jour ouvré (lun–jeu)':x.periodicite==='jour'?'Par jour':'Par mois'}</td><td>${x.periodicite==='ouvres'?'Calculé chaque mois':x.periodicite==='jour'?(Number(x.nb_jours)||0):'—'}</td><td style="white-space:nowrap"><button class="ib" title="Modifier le tarif" onclick="edOption(${x.id})">${ic('edit')}</button><button class="ib d" onclick="delConfig(${x.id},'cette option')" title="Retirer">×</button></td></tr>`).join('')}</table></div></div>`}
 async function addConfig(type,inputId){const el=$('#'+inputId),nom=el.value.trim();if(!nom)return alert('Saisissez un nom');try{await api('POST','configuration/'+type,{nom});await reload();T='acces';toast(type==='classes'?'Classe ajoutée':'Option ajoutée')}catch(e){alert(e.message)}}
 function edOption(id){const v=CFG.options.find(x=>x.id==id)||{nom:'',tarif:0,periodicite:'mois',nb_jours:1};const d=$('#dlg');d.innerHTML=`<form><h2>${id?'Modifier une option':'Ajouter une option'}</h2><div class="fg"><label class="f">Nom de l’option<input name="nom" required maxlength="60" value="${E(v.nom)}" placeholder="Ex. Cantine"></label><label>Tarif (€)<input name="tarif" type="number" min="0" step="0.01" required value="${Number(v.tarif)||0}"></label><label>Facturation<select name="periodicite"><option value="mois" ${v.periodicite!=='jour'?'selected':''}>Par mois</option><option value="jour" ${v.periodicite==='jour'?'selected':''}>Par jour</option><option value="ouvres" ${v.periodicite==='ouvres'?'selected':''}>Par jour ouvré (lundi–jeudi, calculé chaque mois)</option></select></label><label id="jours-field" style="${v.periodicite==='jour'?'':'display:none'}">Nombre de jours par mois<input name="nb_jours" type="number" min="1" max="31" step="1" value="${Number(v.nb_jours)||1}"></label></div><p class="hint">Exemple : 6 € par jour × 12 jours = 72 € par mois et 864 € par an pour chaque élève inscrit. Par jour ouvré : 6 € × le nombre de jours du lundi au jeudi du mois (ex. 22 jours = 132 €). Le total annuel additionne les 12 mois de septembre à août ; la mensualité est lissée sur 12.</p><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;const formEl=d.querySelector('form');formEl.elements.periodicite.onchange=()=>{$('#jours-field').style.display=formEl.elements.periodicite.value==='jour'?'':'none'};formEl.onsubmit=async e=>{e.preventDefault();const o=Object.fromEntries(new FormData(formEl));o.tarif=Number(o.tarif);o.nb_jours=o.periodicite==='jour'?Number(o.nb_jours):0;if(!o.nom.trim())return;try{await api(id?'PUT':'POST',id?'configuration/'+id:'configuration/options',o);await reload();T='acces';toast(id?'Option modifiée':'Option ajoutée')}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 async function delConfig(id,label){if(!confirm('Retirer '+label+' ?'))return;try{await api('DELETE','configuration/'+id,{});await reload();T='acces';toast('Élément retiré')}catch(e){alert(e.message)}}
-function edA(id){const v=A.find(a=>a.id==id)||{actif:1};form(id?'Modifier l\'accès':'Nouvel accès',[{k:'login',l:'Identifiant de connexion',f:1},{k:'prenom',l:'Prénom'},{k:'nom',l:'Nom'},{k:'email',l:'Adresse e-mail',t:'email',f:1,req:true},{k:'password',l:id?'Nouveau mot de passe':'Mot de passe (6 caractères min.)',t:'password',p:id?'laisser vide = inchangé':'',f:1},{k:'actif',l:'État',s:[[1,'Actif'],[0,'Désactivé']],f:1}],v,async o=>{await api(id?'PUT':'POST','acces'+(id?'/'+id:''),o);await reload();toast('Accès enregistré')},'Chaque administrateur doit renseigner une adresse e-mail personnelle pour récupérer son mot de passe.')}
+function edA(id){
+ const v=A.find(a=>a.id==id)||{actif:1};
+ const estMoi=!!(id && Number(v.id)===Number(me.id));
+ let p=v.permissions||{};
+ if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){p={}}}
+
+ const droits=['fam','eleves','cantine','suivi','mois'];
+ const libelles={
+  fam:'Familles',
+  eleves:'Élèves',
+  cantine:'Cantine',
+  suivi:'Paiements',
+  mois:'Affichage des mois'
+ };
+
+ const valeurs={...v};
+ droits.forEach(k=>{
+  valeurs['perm_'+k]=p[k]||'none';
+ });
+
+ const fields=[
+  {k:'login',l:'Identifiant de connexion',f:1},
+  {k:'prenom',l:'Prénom'},
+  {k:'nom',l:'Nom'},
+  {k:'email',l:'Adresse e-mail',t:'email',f:1,req:true},
+  {k:'password',l:id?'Nouveau mot de passe':'Mot de passe (6 caractères min.)',t:'password',p:id?'laisser vide = inchangé':'',f:1},
+  {k:'actif',l:'État',s:[[1,'Actif'],[0,'Désactivé']],f:1}
+ ];
+
+ if(!estMoi){
+  fields.push({k:'titre_droits',l:'DROITS D’ACCÈS',f:1});
+  droits.forEach(k=>{
+   fields.push({
+    k:'perm_'+k,
+    l:libelles[k],
+    s:[
+     ['none','Aucun accès'],
+     ['view','Visualiser uniquement'],
+     ['edit','Visualiser et modifier']
+    ],
+    f:1
+   });
+  });
+ }
+
+ form(
+  id?'Modifier l’accès':'Nouvel accès',
+  fields,
+  valeurs,
+  async o=>{
+   if(!estMoi){
+    o.permissions={};
+    droits.forEach(k=>{
+     o.permissions[k]=o['perm_'+k]||'none';
+     delete o['perm_'+k];
+    });
+    o.permissions.acces='none';
+   }else{
+    delete o.permissions;
+   }
+
+   await api(id?'PUT':'POST','acces'+(id?'/'+id:''),o);
+   await reload();
+   toast('Accès enregistré');
+  },
+  estMoi
+   ? 'Compte administrateur principal : ses droits complets sont conservés.'
+   : 'Définissez précisément ce que cette personne peut consulter ou modifier.'
+ );
+}
 function modeleFamilles(){csv('modele_import_familles.csv',[['Code','Nom','PERE','MERE','NB enfants','NB cantine par fam','ADRESSE','CP','VILLE','Tel Domicile','Tel Mère','Tel Père','Adresse mail','Dette N-1','Total annuel','Jour','Mode']])}
 function parseCSVComplet(t){const rows=[];let row=[],cell='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(c==='"'){if(q&&t[i+1]==='"'){cell+='"';i++}else q=!q}else if((c===';'||c===','||c==='\t')&&!q){row.push(cell.trim());cell=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&t[i+1]==='\n')i++;row.push(cell.trim());if(row.some(x=>x!==''))rows.push(row);row=[];cell=''}else cell+=c}row.push(cell.trim());if(row.some(x=>x!==''))rows.push(row);return rows}
 function normF(x){return String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')}
