@@ -148,21 +148,63 @@ function edP(id,code,back){const v=P.find(p=>p.id==id)||{code:code||'',mois:mois
  ['code','mois','montant'].forEach(k=>{fm.elements[k].addEventListener('input',upd);fm.elements[k].addEventListener('change',upd)});upd()}
 async function del(t,id,msg){if(confirm(msg)){try{await api('DELETE',t+'/'+id);await reload();toast('Supprimé')}catch(x){alert(x.message)}}}
 function modeleMois(){csv('modele_paiements_mois.csv',[['Année scolaire', 'Code','Nom','SEPT','OCT','NOV','DEC','JANV','FEV','MARS','AVRIL','MAI','JUIN','JUILLET','AOUT','Mensualité attendue'],...F.map(f=>[`${YM} - ${YM+1}`,f.code,f.nom,...Array(12).fill(''),Math.round(mensualite(f))])])}
-function payerMasse(){const d=$('#dlg');d.classList.add('wide');let mois=moisCourant(),annee=new Date().getFullYear();
- const draw=()=>{d.innerHTML=`<form><h2>Paiements en masse</h2><p class="hint">Choisissez le mois, cochez les familles qui ont déjà payé et vérifiez le montant (pré-rempli avec la mensualité, arrondie à l’euro). Les familles qui ont déjà un paiement ce mois-là sont grisées.</p>
+
+function payerMasse(){
+ const d=$('#dlg');
+ d.classList.add('wide');
+ let mois=moisCourant(),annee=new Date().getFullYear();
+
+ const draw=()=>{
+  d.innerHTML=`<form><h2>Paiements en masse</h2><p class="hint">Choisissez le mois, cochez les familles qui ont déjà payé et vérifiez le montant. Les familles qui ont déjà un paiement ce mois-là sont grisées.</p>
   <div class="fg"><label>Mois<select id="pmmois">${MOIS.map(m=>`<option${m==mois?' selected':''}>${m}</option>`).join('')}</select></label><label>Année<input id="pmannee" type="number" min="2000" max="2100" value="${annee}"></label></div>
   <div class="tb" style="margin-top:12px"><button type="button" class="b" id="pmall">Tout cocher</button><button type="button" class="b" id="pmnone">Tout décocher</button><span class="sp"></span><b id="pmcount"></b></div>
-  <div class="sc" style="max-height:380px;overflow:auto"><table><tr><th></th><th>Famille</th><th>Mensualité</th><th>Montant payé (€)</th></tr>${F.map(f=>{const v=payeMois(f,mois,annee);return`<tr${v>0?' class="mu"':''}><td><input type="checkbox" class="pmck" data-code="${E(f.code)}"${v>0?' disabled':''} style="width:auto"></td><td>${E(f.nom)} ${E(f.pere||f.prenom||'')}<small class="mu"> · ${E(f.code)}</small></td><td>${eur(mensualite(f))}</td><td>${v>0?`<span class="pill ok">déjà ${eur(v)}</span>`:`<input type="number" min="1" step="1" class="pmamt" data-code="${E(f.code)}" value="${Math.round(mensualite(f))||''}" style="width:120px">`}</td></tr>`}).join('')}</table></div>
+  <div class="sc" style="max-height:380px;overflow:auto"><table><tr><th></th><th>Famille</th><th>Mensualité</th><th>Montant payé (€)</th></tr>${F.map(f=>{const v=payeMois(f,mois,annee);return`<tr${v>0?' class="mu"':''}><td><input type="checkbox" class="pmck" data-code="${E(f.code)}"${v>0?' disabled':''} style="width:auto"></td><td>${E(f.nom)} ${E(f.pere||f.prenom||'')}<small class="mu"> · ${E(f.code)}</small></td><td>${eur(mensualite(f))}</td><td>${v>0?`<span class="pill ok">déjà ${eur(v)}</span>`:`<input type="number" min="0.01" step="0.01" class="pmamt" data-code="${E(f.code)}" value="${Math.round(mensualite(f)*100)/100||''}" style="width:120px">`}</td></tr>`}).join('')}</table></div>
   <p class="err" id="pmerr"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer les paiements cochés</button></div></form>`;
+
   const cks=()=>[...d.querySelectorAll('.pmck:not(:disabled)')],cnt=()=>{$('#pmcount').textContent=cks().filter(c=>c.checked).length+' famille(s) cochée(s)'};
-  $('#pmmois').onchange=()=>{mois=$('#pmmois').value;draw()};$('#pmannee').onchange=()=>{annee=Number($('#pmannee').value)||annee;draw()};
-  d.querySelectorAll('.pmck').forEach(c=>c.onchange=cnt);cnt();
-  $('#pmall').onclick=()=>{cks().forEach(c=>c.checked=true);cnt()};$('#pmnone').onclick=()=>{cks().forEach(c=>c.checked=false);cnt()};
-  d.querySelector('form').onsubmit=async e=>{e.preventDefault();const lignes=cks().filter(c=>c.checked).map(c=>({code:c.dataset.code,mois,annee,montant:Math.round(Number(d.querySelector('.pmamt[data-code="'+c.dataset.code+'"]').value)),commentaire:'Paiement en masse'}));
-   if(!lignes.length){$('#pmerr').textContent='Cochez au moins une famille';return}
-   if(lignes.some(l=>!(l.montant>0))){$('#pmerr').textContent='Chaque famille cochée doit avoir un montant supérieur à 0';return}
-   try{const r=await api('POST','import-paiements',{lignes});d.close();await reload();toast(r.importes+' paiement(s) enregistré(s)')}catch(x){$('#pmerr').textContent=x.message}};
- };draw();d.showModal()}
+
+  $('#pmmois').onchange=()=>{mois=$('#pmmois').value;draw()};
+  $('#pmannee').onchange=()=>{annee=Number($('#pmannee').value)||annee;draw()};
+  d.querySelectorAll('.pmck').forEach(c=>c.onchange=cnt);
+  cnt();
+
+  $('#pmall').onclick=()=>{cks().forEach(c=>c.checked=true);cnt()};
+  $('#pmnone').onclick=()=>{cks().forEach(c=>c.checked=false);cnt()};
+
+  d.querySelector('form').onsubmit=async e=>{
+   e.preventDefault();
+   const lignes=cks().filter(c=>c.checked).map(c=>({
+    code:c.dataset.code,
+    mois,
+    annee,
+    montant:Math.round(Number(d.querySelector('.pmamt[data-code="'+c.dataset.code+'"]').value)*100)/100,
+    commentaire:'Paiement en masse'
+   }));
+
+   if(!lignes.length){
+    $('#pmerr').textContent='Cochez au moins une famille';
+    return;
+   }
+
+   if(lignes.some(l=>!(l.montant>0))){
+    $('#pmerr').textContent='Chaque famille cochée doit avoir un montant supérieur à 0';
+    return;
+   }
+
+   try{
+    const r=await api('POST','import-paiements',{lignes});
+    d.close();
+    await reload();
+    toast(r.importes+' paiement(s) enregistré(s)');
+   }catch(x){
+    $('#pmerr').textContent=x.message
+   }
+  };
+ };
+ draw();
+ d.showModal()
+}
+
 const estCantine=o=>o.cle==='cantine'||/cantine/i.test(o.nom||'');
 function cantineOpt(){const O=CFG.options||[];return O.find(o=>o.cle==='cantine')||O.find(estCantine)}
 function moisOpt(o){return moisAnnee().filter(m=>!(o&&estCantine(o))||m.mi!==7)}
@@ -206,7 +248,7 @@ function edCantineJours(eid,code){const o=cantineOpt();if(!o)return;const a=eid?
  d.showModal()}
 function yesNo(v){return v?'Oui':'Non'}
 function importMois(){
- const d=$('#dlg');d.innerHTML=`<form id="impform"><h2>Importer les paiements en masse</h2><p class="hint">CSV avec les colonnes Nom, SEPT, OCT, NOV, DEC, JANV, FEV, MARS, AVRIL, MAI, JUIN, JUILLET, AOUT. Les noms doivent correspondre aux familles enregistrées. Les montants sont réellement arrondis à l’euro.</p><label>Fichier CSV<input id="impfile" type="file" accept=".csv,.txt" required></label><div class="fg" style="margin-top:12px"><label>Année scolaire (année de septembre)<input id="impyear" type="number" min="2000" max="2099" value="${YM>=2000?YM:new Date().getFullYear()}" required></label><label>Mode<select id="impmode"><option value="all">Toute l'année (septembre à août)</option><option value="one">Un seul mois</option><option value="many">Plusieurs mois</option></select></label></div><div id="impmonths" style="display:none;margin:12px 0;max-height:150px;overflow:auto">${['Septembre','Octobre','Novembre','Décembre','Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août'].map(m=>`<label style="display:inline-flex;align-items:center;margin:5px;gap:4px"><input type="checkbox" name="impmonth" value="${m}" style="width:auto">${m}</label>`).join('')}</div><p class="err" id="imperr"></p><div id="imppreview" class="sc" style="max-height:230px;overflow:auto"></div><div class="bt"><button type="button" class="b" onclick="dlg.close()">Fermer</button><button type="submit" class="pri" id="impbtn">Vérifier le fichier</button><button type="button" class="pri" id="impconfirm" style="display:none">Confirmer l'import</button></div></form>`;
+ const d=$('#dlg');d.innerHTML=`<form id="impform"><h2>Importer les paiements en masse</h2><p class="hint">CSV avec les colonnes Nom, SEPT, OCT, NOV, DEC, JANV, FEV, MARS, AVRIL, MAI, JUIN, JUILLET, AOUT. Les noms doivent correspondre aux familles enregistrées. Les montants sont conservés au centime près.</p><label>Fichier CSV<input id="impfile" type="file" accept=".csv,.txt" required></label><div class="fg" style="margin-top:12px"><label>Année scolaire (année de septembre)<input id="impyear" type="number" min="2000" max="2099" value="${YM>=2000?YM:new Date().getFullYear()}" required></label><label>Mode<select id="impmode"><option value="all">Toute l'année (septembre à août)</option><option value="one">Un seul mois</option><option value="many">Plusieurs mois</option></select></label></div><div id="impmonths" style="display:none;margin:12px 0;max-height:150px;overflow:auto">${['Septembre','Octobre','Novembre','Décembre','Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août'].map(m=>`<label style="display:inline-flex;align-items:center;margin:5px;gap:4px"><input type="checkbox" name="impmonth" value="${m}" style="width:auto">${m}</label>`).join('')}</div><p class="err" id="imperr"></p><div id="imppreview" class="sc" style="max-height:230px;overflow:auto"></div><div class="bt"><button type="button" class="b" onclick="dlg.close()">Fermer</button><button type="submit" class="pri" id="impbtn">Vérifier le fichier</button><button type="button" class="pri" id="impconfirm" style="display:none">Confirmer l'import</button></div></form>`;
  const form=d.querySelector('form'),mode=$('#impmode'),months=$('#impmonths'),preview=$('#imppreview'),error=$('#imperr'),confirmBtn=$('#impconfirm');let prepared=[];
  mode.onchange=()=>{months.style.display=mode.value==='all'?'none':'block';reset()};
  function reset(){prepared=[];confirmBtn.style.display='none';$('#impbtn').style.display='';preview.innerHTML='';error.textContent=''}
@@ -229,9 +271,18 @@ function importMois(){
  const raw=String(row[idx]||'').trim();if(!raw)continue;const value=Number(raw.replace(/\s/g,'').replace(',','.'));if(!Number.isFinite(value)){errors.push('Ligne '+(i+1)+' : montant invalide');continue}if(value===0){ignored++;continue}
  if(!fam){errors.push('Ligne '+(i+1)+' : famille introuvable ou nom ambigu ('+(row[nomIndex]||row[codeIndex]||'')+')');continue}
  const annee=year+(defs.findIndex(x=>x[0]===m)>=4?1:0),key=fam.code+'|'+m+'|'+annee;
- if(seen.has(key)||P.some(p=>p.code===fam.code&&p.mois===m&&Number(p.annee)===annee)){errors.push('Doublon : '+fam.nom+' / '+m+' '+annee);continue}seen.add(key);
- prepared.push({code:fam.code,mois:m,annee,montant:Math.round(value),commentaire:value<0?`Dette à reporter après l’année scolaire ${year} - ${year+1}`:'Import CSV'});
- }}
+if(seen.has(key)||P.some(p=>p.code===fam.code&&p.mois===m&&Number(p.annee)===annee)){errors.push('Doublon : '+fam.nom+' / '+m+' '+annee);continue}seen.add(key);
+
+prepared.push({
+    code: fam.code,
+    mois: m,
+    annee: annee,
+    montant: Math.round(value * 100) / 100,
+    commentaire: value < 0
+        ? `Dette à reporter après l’année scolaire ${year} - ${year+1}`
+        : 'Import CSV'
+});
+}}
  if(errors.length){error.textContent=errors.slice(0,12).join(' ; ')+(errors.length>12?' … ('+errors.length+' erreurs)':'')+'. Aucun paiement ne sera importé tant que ces erreurs persistent.';return}
  if(!prepared.length)throw Error('Aucun montant à importer');
  preview.innerHTML=`<p><b>${prepared.length} ligne(s) prêtes</b> · ${ignored} montant(s) à zéro ignoré(s). Les valeurs négatives sont enregistrées comme dettes et reportées en N-1 à la rentrée suivante.</p><table><tr><th>Famille</th><th>Mois</th><th>Année civile</th><th>Montant / dette</th></tr>${prepared.slice(0,80).map(x=>`<tr><td>${E(F.find(f=>f.code===x.code)?.nom||x.code)}</td><td>${E(x.mois)}</td><td>${x.annee}</td><td class="${x.montant<0?'neg':''}">${eur(x.montant)}${x.montant<0?' · dette':''}</td></tr>`).join('')}</table>${prepared.length>80?'<p>Seules les 80 premières lignes sont affichées.</p>':''}`;
