@@ -691,7 +691,8 @@ class H(BaseHTTPRequestHandler):
                 return s.out(200, {'ok':1,'importes':len(prepares)})
             if len(p) == 1 and m == 'POST':
                 lignes = b if isinstance(b, list) else [b]
-                if not lignes or len(lignes) > 5000: raise ValueError('Paiement invalide')
+                if not lignes or len(lignes) > 5000:
+                    raise ValueError('Paiement invalide')
                 for ligne in lignes:
                     code = str(ligne.get('code') or '').strip()
                     mois = str(ligne.get('mois') or '').strip()
@@ -700,15 +701,20 @@ class H(BaseHTTPRequestHandler):
                         montant = round(float(str(ligne.get('montant')).replace(',', '.')), 2)
                     except (TypeError, ValueError):
                         raise ValueError('Année ou montant invalide')
-                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone(): raise ValueError('Famille inconnue')
-                    if mois not in autorises or not 2000 <= annee <= 2100: raise ValueError('Mois ou année invalide')
-                    if not __import__('math').isfinite(montant) or montant <= 0 or montant > 10000000: raise ValueError('Le paiement doit être supérieur à 0')
+                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone():
+                        raise ValueError('Famille inconnue')
+                    if mois not in autorises or not 2000 <= annee <= 2100:
+                        raise ValueError('Mois ou année invalide')
+                    if not __import__('math').isfinite(montant) or montant <= 0 or montant > 10000000:
+                        raise ValueError('Le paiement doit être supérieur à 0')
                     date_paiement = ligne.get('date_paiement') or None
-                    if date_paiement and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date_paiement)): raise ValueError('Date invalide')
+                    if date_paiement and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date_paiement)):
+                        raise ValueError('Date invalide')
                     c.execute('INSERT INTO cantine_paiements(code,mois,annee,montant,date_paiement,mode,commentaire) VALUES(?,?,?,?,?,?,?)',
                               (code,mois,annee,montant,date_paiement,str(ligne.get('mode') or '')[:80],str(ligne.get('commentaire') or '')[:500]))
                 return s.out(200, {'ok':1,'crees':len(lignes)})
-                                if len(p) == 3 and p[2] == 'annuler' and m == 'POST':
+
+            if len(p) == 3 and p[2] == 'annuler' and m == 'POST':
                 try:
                     pid = int(p[1])
                 except ValueError:
@@ -727,60 +733,81 @@ class H(BaseHTTPRequestHandler):
                     (motif,pid)
                 )
                 return s.out(200, {'ok':1})
+
             if len(p) == 2:
-                try: pid = int(p[1])
-                except ValueError: raise ValueError('Identifiant invalide')
+                try:
+                    pid = int(p[1])
+                except ValueError:
+                    raise ValueError('Identifiant invalide')
                 if m == 'PUT':
                     old = c.execute('SELECT id,annule FROM cantine_paiements WHERE id=?',(pid,)).fetchone()
-                    if not old: return s.out(404, {'error':'Paiement introuvable'})
-                            if old['annule']: raise ValueError('Impossible de modifier un paiement annulé')
+                    if not old:
+                        return s.out(404, {'error':'Paiement introuvable'})
+                    if old['annule']:
+                        raise ValueError('Impossible de modifier un paiement annulé')
                     code = str(b.get('code') or '').strip()
                     mois = str(b.get('mois') or '').strip()
                     try:
-                        annee = int(b.get('annee')); montant = round(float(str(b.get('montant')).replace(',', '.')),2)
-                    except (TypeError,ValueError): raise ValueError('Année ou montant invalide')
-                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone(): raise ValueError('Famille inconnue')
-                    if mois not in autorises or not 2000 <= annee <= 2100 or not __import__('math').isfinite(montant) or montant <= 0: raise ValueError('Mois, année ou montant invalide')
+                        annee = int(b.get('annee'))
+                        montant = round(float(str(b.get('montant')).replace(',', '.')),2)
+                    except (TypeError,ValueError):
+                        raise ValueError('Année ou montant invalide')
+                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone():
+                        raise ValueError('Famille inconnue')
+                    if mois not in autorises or not 2000 <= annee <= 2100 or not __import__('math').isfinite(montant) or montant <= 0:
+                        raise ValueError('Mois, année ou montant invalide')
                     date_paiement = b.get('date_paiement') or None
-                    if date_paiement and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date_paiement)): raise ValueError('Date invalide')
+                    if date_paiement and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date_paiement)):
+                        raise ValueError('Date invalide')
                     c.execute('UPDATE cantine_paiements SET code=?,mois=?,annee=?,montant=?,date_paiement=?,mode=?,commentaire=? WHERE id=?',
                               (code,mois,annee,montant,date_paiement,str(b.get('mode') or '')[:80],str(b.get('commentaire') or '')[:500],pid))
                     return s.out(200, {'ok':1})
                 if m == 'DELETE':
                     return s.out(400, {'error':'Suppression interdite. Utilisez la fonction Annuler.'})
             return s.out(404, {'error':'introuvable'})
+
         t = p[0]
-        if t not in COLS: return s.out(404, {'error': 'introuvable'})
+        if t not in COLS:
+            return s.out(404, {'error': 'introuvable'})
         if m == 'GET':
             cols = 'id,' + ','.join(COLS[t]) + (',classe_prec,redouble,annee' if t == 'eleves' else '')
             return s.out(200, [dict(r) for r in c.execute(f'SELECT {cols} FROM {t} ORDER BY id')])
-        if m == 'POST' and len(p) == 3 and t == 'eleves' and p[2] == 'redouble':  # redoublement : retour a la classe precedente
+        if m == 'POST' and len(p) == 3 and t == 'eleves' and p[2] == 'redouble':
             r = c.execute('SELECT classe_prec FROM eleves WHERE id=?', (p[1],)).fetchone()
-            if not r or not r['classe_prec']: raise ValueError('Aucune classe precedente : modifiez la classe a la main')
+            if not r or not r['classe_prec']:
+                raise ValueError('Aucune classe precedente : modifiez la classe a la main')
             c.execute("UPDATE eleves SET classe=?,classe_prec='',redouble=redouble+1,annee=? WHERE id=?", (r['classe_prec'], sy(), p[1]))
             return s.out(200, {'ok': 1})
-        if m == 'POST':  # un ou plusieurs (import en masse)
+        if m == 'POST':
             L, ok, err = (b if isinstance(b, list) else [b]), [], []
             for i, d in enumerate(L, 1):
                 c.execute('SAVEPOINT l')
                 try:
-                    pw = save(c, t, d)  # code famille genere pour les familles
+                    pw = save(c, t, d)
                     ok.append({'code': pw})
                     c.execute('RELEASE SAVEPOINT l')
-                except psycopg2.IntegrityError: c.execute('ROLLBACK TO SAVEPOINT l'); err.append(f'Ligne {i} : deja existant')
-                except (ValueError, KeyError) as e: c.execute('ROLLBACK TO SAVEPOINT l'); err.append(f'Ligne {i} : {e}')
-            if not ok and err and len(L) == 1: raise ValueError(err[0])
+                except psycopg2.IntegrityError:
+                    c.execute('ROLLBACK TO SAVEPOINT l')
+                    err.append(f'Ligne {i} : deja existant')
+                except (ValueError, KeyError) as e:
+                    c.execute('ROLLBACK TO SAVEPOINT l')
+                    err.append(f'Ligne {i} : {e}')
+            if not ok and err and len(L) == 1:
+                raise ValueError(err[0])
             return s.out(200, {'crees': ok, 'erreurs': err})
         i = int(p[1])
         if m == 'PUT':
             if t == 'acces' and i == u['id'] and str(b.get('actif', 1)) == '0':
                 raise ValueError('Vous ne pouvez pas desactiver votre propre compte')
-            save(c, t, b, i); return s.out(200, {'ok': 1})
+            save(c, t, b, i)
+            return s.out(200, {'ok': 1})
         if m == 'DELETE':
             if t == 'payeurs':
                 pr = c.execute('SELECT principal FROM payeurs WHERE id=?', (i,)).fetchone()
-                if pr and pr['principal']: raise ValueError('Le payeur principal se modifie depuis la fiche famille')
-            if t == 'acces' and i == u['id']: raise ValueError('Vous ne pouvez pas supprimer votre propre compte')
+                if pr and pr['principal']:
+                    raise ValueError('Le payeur principal se modifie depuis la fiche famille')
+            if t == 'acces' and i == u['id']:
+                raise ValueError('Vous ne pouvez pas supprimer votre propre compte')
             if t == 'eleves':
                 c.execute('DELETE FROM cantine_jours WHERE eleve_id=?', (i,))
                 old = c.execute('SELECT famille FROM eleves WHERE id=?', (i,)).fetchone()
@@ -795,9 +822,8 @@ class H(BaseHTTPRequestHandler):
                 c.execute('DELETE FROM cantine_montants WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM payeurs WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute("UPDATE eleves SET famille='' WHERE famille=(SELECT code FROM familles WHERE id=?)", (i,))
-            c.execute(f'DELETE FROM {t} WHERE id=?', (i,)); return s.out(200, {'ok': 1})
-
-
+            c.execute(f'DELETE FROM {t} WHERE id=?', (i,))
+            return s.out(200, {'ok': 1})
 if __name__ == '__main__':
     if not URL: sys.exit("DATABASE_URL manquante : collez l'URL de connexion Neon (voir LISEZMOI.txt)")
     port = int(os.environ.get('PORT', sys.argv[1] if len(sys.argv) > 1 else 8000))
