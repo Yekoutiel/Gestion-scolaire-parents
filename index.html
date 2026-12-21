@@ -51,7 +51,7 @@ const MODES=['Virement bancaire','Prélèvement automatique','Carte bancaire','C
 let CLS=['CP','CE1','CE2','CM1','CM2','6e','5e','4e','3e','2nde','1ère','Terminale','Sorti'];
 let me,T='dash',F=[],P=[],A=[],S=[],Y=[],CFG={classes:[],options:[]},AJ=[],CMT=[],q='',qc='',qs='',YM=(new Date().getMonth()>=8?new Date().getFullYear():new Date().getFullYear()-1),CJ=[],CM='';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),2600)}
-async function api(m,u,b){const r=await fetch('/api/'+u,{method:m,headers:{'Content-Type':'application/json'},body:b===undefined?undefined:JSON.stringify(b)});
+async function api(m,u,b){const r=await fetch('/api/'+u,{method:m,cache:m==='GET'?'no-store':'default',headers:{'Content-Type':'application/json'},body:b===undefined?undefined:JSON.stringify(b)});
  const j=await r.json().catch(()=>({}));if(r.status==401&&u!='login'&&u!='me'){location.reload();return}if(!r.ok)throw new Error(j.error||'Une erreur est survenue');return j}
 async function boot(){
  try{
@@ -256,7 +256,7 @@ function baseJours(o,m){if(o.periodicite==='ouvres')return ouvres(m.y,m.mi);retu
 function joursOpt(o,a,m){let d=baseJours(o,m);if(o.periodicite!=='mois'&&estCantine(o))d+=adjE(a,m.key)+adjF(a.famille,m.key);return d}
 function coutOpt(o,a,m){return(Number(o.tarif)||0)*Math.max(0,joursOpt(o,a,m))}
 const modeTxt=o=>o.periodicite==='ouvres'?'par jour · lundi–jeudi (vendredi et week-ends exclus)':o.periodicite==='jour'?`par jour · ${Number(o.nb_jours)||0} jours par mois`:'par mois';
-function montantCantineFamille(code,m,calcule){const x=(CMT||[]).find(v=>String(v.code)===String(code)&&v.mois===MOIS_CAL[m.mi]&&Number(v.annee)===Number(m.y));return x?Number(x.montant)||0:calcule}
+function montantCantineFamille(code,m,calcule){const x=(CMT||[]).find(v=>String(v.code||'').trim().toLowerCase()===String(code||'').trim().toLowerCase()&&String(v.mois||'').trim().toLowerCase()===String(MOIS_CAL[m.mi]||'').toLowerCase()&&Number(v.annee)===Number(m.y));return x&&x.montant!==null&&x.montant!==undefined?Number(x.montant)||0:calcule}
 function cantineGroups(ql){const o=cantineOpt();if(!o)return null;ql=(ql||'').toLowerCase();const M=moisOpt(o);const L=F.map(f=>{const kids=S.filter(a=>a.famille===f.code&&actifEleve(a)&&optsEleve(a)[o.cle]).map(a=>({a,ms:M.map(m=>({jours:joursOpt(o,a,m),montant:coutOpt(o,a,m)}))}));const ms=M.map((m,i)=>{const jours=kids.reduce((z,k)=>z+k.ms[i].jours,0),calc=kids.reduce((z,k)=>z+k.ms[i].montant,0);return{jours,montant:montantCantineFamille(f.code,m,calc)}});return{f,kids,ms,jours:ms.reduce((z,x)=>z+x.jours,0),montant:ms.reduce((z,x)=>z+x.montant,0),annuel:ms.reduce((z,x)=>z+x.montant,0)}}).filter(g=>g.kids.length).filter(g=>!ql||(g.f.nom+' '+(g.f.pere||'')+' '+g.f.code+' '+g.kids.map(k=>(k.a.prenom||'')+' '+(k.a.nom||'')).join(' ')).toLowerCase().includes(ql));return{o,M,L}}
 const cantineOuvertes=new Set();
 function toggleCantine(code){if(cantineOuvertes.has(code))cantineOuvertes.delete(code);else cantineOuvertes.add(code);$('#lst').innerHTML=cRows()}
