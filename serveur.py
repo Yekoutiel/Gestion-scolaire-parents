@@ -484,87 +484,88 @@ class H(BaseHTTPRequestHandler):
                       (code,annee,mois,montant,commentaire))
             return s.out(200, {'ok':1})
         
-if p == ['ajustements-mois','import'] and m == 'POST':
-    lignes = b.get('lignes') if isinstance(b, dict) else None
-    commentaires_uniquement = isinstance(b, dict) and b.get('commentaires_uniquement') is True
 
-    if not isinstance(lignes, list) or not lignes or len(lignes) > 5000:
-        raise ValueError('Fichier vide ou supérieur à 5000 lignes')
+        if p == ['ajustements-mois','import'] and m == 'POST':
+            lignes = b.get('lignes') if isinstance(b, dict) else None
+            commentaires_uniquement = isinstance(b, dict) and b.get('commentaires_uniquement') is True
 
-    autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
-    vus = set()
-    prepares = []
-    commentaires_annuels = {}
+            if not isinstance(lignes, list) or not lignes or len(lignes) > 5000:
+                raise ValueError('Fichier vide ou supérieur à 5000 lignes')
 
-    for n, ligne in enumerate(lignes, 1):
-        try:
-            code = str(ligne['code']).strip()
-            annee = int(ligne['annee'])
-            mois = str(ligne['mois']).strip()
-            commentaire = str(ligne.get('commentaire') or '')[:500]
+            autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
+            vus = set()
+            prepares = []
+            commentaires_annuels = {}
 
-            if not code or mois not in autorises or not 2000 <= annee <= 2100:
-                raise ValueError()
+            for n, ligne in enumerate(lignes, 1):
+                try:
+                    code = str(ligne['code']).strip()
+                    annee = int(ligne['annee'])
+                    mois = str(ligne['mois']).strip()
+                    commentaire = str(ligne.get('commentaire') or '')[:500]
+
+                    if not code or mois not in autorises or not 2000 <= annee <= 2100:
+                        raise ValueError()
+
+                    if commentaires_uniquement:
+                        montant = None
+                        annuel = ''
+                    else:
+                        raw = ligne.get('montant')
+                        montant = None if raw in (None, '') else round(float(str(raw).replace(',', '.')), 2)
+                        if montant is not None and (not __import__('math').isfinite(montant) or montant < 0 or montant > 10000000):
+                            raise ValueError()
+                        annuel = str(ligne.get('commentaire_annuel') or '')[:1000]
+
+                except (KeyError, ValueError, TypeError):
+                    raise ValueError(f'Ligne {n} invalide')
+
+                key = (code, annee, mois)
+                if key in vus:
+                    raise ValueError(f'Doublon dans le fichier : {code} {mois} {annee}')
+
+                vus.add(key)
+                prepares.append((code, annee, mois, montant, commentaire))
+
+                if not commentaires_uniquement and annuel.strip():
+                    commentaires_annuels[(code, annee)] = annuel
+
+            codes = {x['code'] for x in c.execute('SELECT code FROM familles').fetchall()}
+
+            for code, annee, mois, montant, commentaire in prepares:
+                if code not in codes:
+                    raise ValueError('Famille inconnue : ' + code)
 
             if commentaires_uniquement:
-                montant = None
-                annuel = ''
+                for code, annee, mois, montant, commentaire in prepares:
+                    c.execute("""
+                        INSERT INTO ajustements_mois(code,annee,mois,montant,commentaire)
+                        VALUES(?,?,?,?,?)
+                        ON CONFLICT(code,annee,mois)
+                        DO UPDATE SET commentaire=EXCLUDED.commentaire
+                    """, (code, annee, mois, None, commentaire))
             else:
-                raw = ligne.get('montant')
-                montant = None if raw in (None, '') else round(float(str(raw).replace(',', '.')), 2)
-                if montant is not None and (not __import__('math').isfinite(montant) or montant < 0 or montant > 10000000):
-                    raise ValueError()
-                annuel = str(ligne.get('commentaire_annuel') or '')[:1000]
+                for code, annee, mois, montant, commentaire in prepares:
+                    c.execute("""
+                        INSERT INTO ajustements_mois(code,annee,mois,montant,commentaire)
+                        VALUES(?,?,?,?,?)
+                        ON CONFLICT(code,annee,mois)
+                        DO UPDATE SET montant=EXCLUDED.montant,commentaire=EXCLUDED.commentaire
+                    """, (code, annee, mois, montant, commentaire))
 
-        except (KeyError, ValueError, TypeError):
-            raise ValueError(f'Ligne {n} invalide')
+                for (code, annee), commentaire in commentaires_annuels.items():
+                    c.execute("""
+                        INSERT INTO ajustements_mois(code,annee,mois,montant,commentaire)
+                        VALUES(?,?, 'Commentaire annuel', NULL, ?)
+                        ON CONFLICT(code,annee,mois)
+                        DO UPDATE SET commentaire=EXCLUDED.commentaire
+                    """, (code, annee, commentaire))
 
-        key = (code, annee, mois)
-        if key in vus:
-            raise ValueError(f'Doublon dans le fichier : {code} {mois} {annee}')
-
-        vus.add(key)
-        prepares.append((code, annee, mois, montant, commentaire))
-
-        if not commentaires_uniquement and annuel.strip():
-            commentaires_annuels[(code, annee)] = annuel
-
-    codes = {x['code'] for x in c.execute('SELECT code FROM familles').fetchall()}
-
-    for code, annee, mois, montant, commentaire in prepares:
-        if code not in codes:
-            raise ValueError('Famille inconnue : ' + code)
-
-    if commentaires_uniquement:
-        for code, annee, mois, montant, commentaire in prepares:
-            c.execute("""
-                INSERT INTO ajustements_mois(code,annee,mois,montant,commentaire)
-                VALUES(?,?,?,?,?)
-                ON CONFLICT(code,annee,mois)
-                DO UPDATE SET commentaire=EXCLUDED.commentaire
-            """, (code, annee, mois, None, commentaire))
-    else:
-        for code, annee, mois, montant, commentaire in prepares:
-            c.execute("""
-                INSERT INTO ajustements_mois(code,annee,mois,montant,commentaire)
-                VALUES(?,?,?,?,?)
-                ON CONFLICT(code,annee,mois)
-                DO UPDATE SET montant=EXCLUDED.montant,commentaire=EXCLUDED.commentaire
-            """, (code, annee, mois, montant, commentaire))
-
-        for (code, annee), commentaire in commentaires_annuels.items():
-            c.execute("""
-                INSERT INTO ajustements_mois(code,annee,mois,montant,commentaire)
-                VALUES(?,?, 'Commentaire annuel', NULL, ?)
-                ON CONFLICT(code,annee,mois)
-                DO UPDATE SET commentaire=EXCLUDED.commentaire
-            """, (code, annee, commentaire))
-
-    return s.out(200, {
-        'ok': 1,
-        'importes': len(prepares),
-        'commentaires_annuels': len(commentaires_annuels)
-    })
+            return s.out(200, {
+                'ok': 1,
+                'importes': len(prepares),
+                'commentaires_annuels': len(commentaires_annuels)
+            })
 
         # Configuration des classes et options des eleves.
         if p == ['configuration'] and m == 'GET':
