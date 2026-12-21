@@ -155,11 +155,91 @@ function montantMois(f,m,y){const a=ajustementMois(f,m,y);return a.montant!==nul
 function modeleMois(){const rows=[['Code famille','Nom famille','Prénom du père','Année','Mois','Montant personnalisé','Commentaire du mois','Commentaire annuel']];F.forEach(f=>MOIS.forEach((m,i)=>rows.push([f.code,f.nom||'',f.pere||'',anneeCalendrier(m,YM),m,'','',i===0?commentaireAnnuel(f,YM):''])));csv('modele_ajustements_mensuels.csv',rows)}
 async function editerCommentaireAnnuel(code,annee){const f=F.find(x=>x.code===code);if(!f)return;const actuel=commentaireAnnuel(f,annee),d=$('#dlg');d.classList.remove('wide','mid');d.innerHTML=`<form><h2>Commentaire annuel — ${E(f.nom)} ${E(f.pere||'')}</h2><p class="hint">Ce commentaire est propre à cette famille et à l’année scolaire ${annee}-${Number(annee)+1}. Il est indépendant des commentaires mensuels.</p><label class="f">Commentaire annuel<textarea name="commentaire" rows="4" maxlength="1000">${E(actuel)}</textarea></label><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const commentaire=new FormData(e.target).get('commentaire')||'';await api('POST','ajustements-mois',{code,mois:'Commentaire annuel',annee,montant:null,commentaire});AJ=await api('GET','ajustements-mois');d.close();render();toast('Commentaire annuel enregistré')}catch(err){$('#fe').textContent=err.message}};d.showModal()}
 async function editerMois(code,mois,annee){const f=F.find(x=>x.code===code);if(!f)return;const a=AJ.find(x=>x.code===code&&x.mois===mois&&Number(x.annee)===Number(annee))||{};const d=$('#dlg');d.classList.remove('wide','mid');d.innerHTML=`<form><h2>${E(f.nom)} · ${mois} ${annee}</h2><p class="hint">Le montant personnalisé remplace la mensualité calculée uniquement pour ce mois. Laissez vide pour revenir au montant habituel.</p><div class="fg"><label class="f">Montant personnalisé (€)<input name="montant" type="number" min="0" step="0.01" value="${a.montant??''}" placeholder="${(Math.round(mensualite(f)*100)/100).toFixed(2)}"></label><label class="f">Commentaire du mois<textarea name="commentaire" rows="3" maxlength="500" placeholder="Commentaire indépendant du paiement">${E(a.commentaire||'')}</textarea></label></div><p class="err" id="fe"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));try{await api('POST','ajustements-mois',{code,mois,annee,montant:x.montant===''?null:Math.round(Number(x.montant)*100)/100,commentaire:x.commentaire});d.close();AJ=await api('GET','ajustements-mois');render();toast('Mois mis à jour')}catch(err){$('#fe').textContent=err.message}};d.showModal()}
+
 function importerCommentairesMois(){
- const d=$('#dlg');d.classList.add('wide');d.innerHTML=`<form><h2>Importer les montants et commentaires mensuels</h2><p class="hint">CSV au format : Code famille, Nom famille, Prénom du père, Année, Mois, Montant personnalisé, Commentaire du mois, Commentaire annuel. Une ligne par famille et par mois. Le commentaire annuel est enregistré pour toute l’année scolaire ; le commentaire du mois reste indépendant. Les colonnes Nom famille et Prénom du père sont informatives.</p><label>Fichier CSV<input id="ajfile" type="file" accept=".csv,.txt" required></label><p class="err" id="ajerr"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Importer</button></div></form>`;
- d.querySelector('form').onsubmit=async e=>{e.preventDefault();const err=$('#ajerr');try{const file=$('#ajfile').files[0];if(!file)throw Error('Choisissez un fichier CSV');const rows=parseImportCSV(await file.text());if(rows.length<2)throw Error('CSV vide');const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');const h=rows[0].map(norm),idx=(...names)=>names.map(n=>h.indexOf(n)).find(i=>i>=0)??-1,ci=idx('codefamille','code'),yi=idx('annee'),mi=idx('mois'),vi=idx('montantpersonnalise'),ni=idx('commentairedumois','commentaire'),ai=idx('commentaireannuel');if([ci,yi,mi,vi,ni].some(x=>x<0))throw Error('Colonnes attendues : Code famille, Année, Mois, Montant personnalisé, Commentaire du mois (ou Commentaire)');const lignes=[];for(let i=1;i<rows.length;i++){const r=rows[i];if(!r.some(x=>String(x).trim()))continue;const code=String(r[ci]||'').trim(),annee=Number(r[yi]),mois=String(r[mi]||'').trim(),raw=String(r[vi]||'').trim(),montant=raw===''?null:Number(raw.replace(/\s/g,'').replace(',','.'));if(!F.some(f=>f.code===code)||!MOIS.includes(mois)||!Number.isInteger(annee)||annee<2000||annee>2100||(montant!==null&&(!Number.isFinite(montant)||montant<0)))throw Error('Ligne '+(i+1)+' invalide');lignes.push({code,annee,mois,montant,commentaire:String(r[ni]||'').slice(0,500),commentaire_annuel:ai<0?null:String(r[ai]||'').slice(0,500)})}if(!lignes.length)throw Error('Aucune ligne à importer');const out=await api('POST','ajustements-mois/import',{lignes});AJ=await api('GET','ajustements-mois');d.close();render();toast(out.importes+' ligne(s) importée(s)')}catch(x){err.textContent=x.message}};
- d.showModal()
+ const d=$('#dlg');
+ d.classList.add('wide');
+ d.innerHTML=`<form>
+ <h2>Importer les commentaires mensuels</h2>
+ <p class="hint">CSV avec 4 colonnes : Code famille, Année, Mois, Commentaire. Une ligne par famille et par mois. Aucun montant ni commentaire annuel ne sera importé.</p>
+ <label>Fichier CSV<input id="ajfile" type="file" accept=".csv,.txt" required></label>
+ <p class="err" id="ajerr"></p>
+ <div class="bt">
+ <button type="button" class="b" onclick="dlg.close()">Annuler</button>
+ <button class="pri">Importer les commentaires</button>
+ </div>
+ </form>`;
+
+ d.querySelector('form').onsubmit=async e=>{
+  e.preventDefault();
+  const err=$('#ajerr');
+  try{
+   const file=$('#ajfile').files[0];
+   if(!file)throw Error('Choisissez un fichier CSV');
+
+   const rows=parseImportCSV(await file.text());
+   if(rows.length<2)throw Error('CSV vide');
+
+   const norm=x=>String(x||'').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'').toLowerCase()
+    .replace(/[^a-z0-9]/g,'');
+
+   const h=rows[0].map(norm);
+   const idx=(...names)=>names.map(n=>h.indexOf(n)).find(i=>i>=0)??-1;
+
+   const ci=idx('codefamille','code');
+   const yi=idx('annee');
+   const mi=idx('mois');
+   const ni=idx('commentaire','commentairedumois');
+
+   if([ci,yi,mi,ni].some(x=>x<0))
+    throw Error('Colonnes attendues : Code famille, Année, Mois, Commentaire');
+
+   const lignes=[];
+   const vus=new Set();
+
+   for(let i=1;i<rows.length;i++){
+    const r=rows[i];
+    if(!r.some(x=>String(x).trim()))continue;
+
+    const code=String(r[ci]||'').trim();
+    const annee=Number(r[yi]);
+    const mois=String(r[mi]||'').trim();
+    const commentaire=String(r[ni]||'').slice(0,500);
+
+    if(!F.some(f=>f.code===code))
+     throw Error('Ligne '+(i+1)+' : famille inconnue ('+code+')');
+
+    if(!MOIS.includes(mois)||!Number.isInteger(annee)||annee<2000||annee>2100)
+     throw Error('Ligne '+(i+1)+' : année ou mois invalide');
+
+    const key=code+'|'+annee+'|'+mois;
+    if(vus.has(key))
+     throw Error('Doublon dans le fichier : '+code+' / '+mois+' '+annee);
+
+    vus.add(key);
+    lignes.push({code,annee,mois,montant:null,commentaire});
+   }
+
+   if(!lignes.length)throw Error('Aucun commentaire à importer');
+
+   const out=await api('POST','ajustements-mois/import',{
+    commentaires_uniquement:true,
+    lignes
+   });
+
+   AJ=await api('GET','ajustements-mois');
+   d.close();
+   render();
+   toast(out.importes+' commentaire(s) importé(s)');
+
+  }catch(x){
+   err.textContent=x.message;
+  }
+ };
+ d.showModal();
 }
+
 
 function payerMasse(){
  const d=$('#dlg');
