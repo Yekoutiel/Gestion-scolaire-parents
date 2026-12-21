@@ -47,7 +47,7 @@ const MOIS='Septembre Octobre Novembre Décembre Janvier Février Mars Avril Mai
  const moisCourant=()=>MOIS[(new Date().getMonth()+4)%12];
  const anneeCalendrier=(m,y)=>y+(MOIS.indexOf(m)>=4?1:0);
  const anneeScolairePaiement=p=>Number(p.annee)-(MOIS.indexOf(p.mois)>=4?1:0);
-const MODES=['Virement bancaire','Prélèvement automatique','Carte bancaire','Chèque','Espèces','Paiement en ligne','Autres'];
+const MODES=['Virement bancaire','Prélèvement automatique','Prélèvement sur salaire','Carte bancaire','Chèque','Espèces','Paiement en ligne','Autres'];
 let CLS=['CP','CE1','CE2','CM1','CM2','6e','5e','4e','3e','2nde','1ère','Terminale','Sorti'];
 let me,T='dash',F=[],P=[],CP=[],A=[],S=[],Y=[],CFG={classes:[],options:[]},AJ=[],CMT=[],q='',qc='',qs='',YM=(new Date().getMonth()>=8?new Date().getFullYear():new Date().getFullYear()-1),CJ=[],CM='';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),2600)}
