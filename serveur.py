@@ -413,7 +413,7 @@ class H(BaseHTTPRequestHandler):
                     annee = int(ligne['annee'])
                     montant = Decimal(str(ligne['montant']).replace(',', '.'))
                     if not montant.is_finite() or abs(montant) > 10000000 or montant == 0: raise ValueError()
-                    montant = int(montant.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+                    montant = float(montant.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
                     if not code or mois not in autorises or not 2000 <= annee <= 2100 or montant == 0: raise ValueError()
                 except (KeyError, ValueError, TypeError, InvalidOperation):
                     raise ValueError(f'Ligne {n} invalide')
