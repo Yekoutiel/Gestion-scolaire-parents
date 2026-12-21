@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,cla
 CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS cantine_jours(id SERIAL PRIMARY KEY, eleve_id INT, famille TEXT NOT NULL, mois TEXT NOT NULL, jours INT DEFAULT 0, commentaire TEXT);
 CREATE TABLE IF NOT EXISTS ajustements_mois(id SERIAL PRIMARY KEY, code TEXT NOT NULL, annee INT NOT NULL, mois TEXT NOT NULL, montant DOUBLE PRECISION, commentaire TEXT DEFAULT '', UNIQUE(code,annee,mois));
-CREATE TABLE IF NOT EXISTS cantine_paiements(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, date_paiement DATE, mode TEXT DEFAULT '', commentaire TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW());"""
+CREATE TABLE IF NOT EXISTS cantine_paiements(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, date_paiement DATE, mode TEXT DEFAULT '', commentaire TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS cantine_montants(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, UNIQUE(code,annee,mois));"""
 SES = {}
 
 
@@ -414,7 +415,7 @@ class H(BaseHTTPRequestHandler):
         except Exception: rights = None
         if rights is not None:
             resource = p[0] if p else ''
-            tab = {'familles':'fam','payeurs':'fam','eleves':'eleves','cantine_jours':'cantine','cantine-paiements':'cantine',
+            tab = {'familles':'fam','payeurs':'fam','eleves':'eleves','cantine_jours':'cantine','cantine-paiements':'cantine','cantine-montants':'cantine',
                    'paiements':'suivi','import-paiements':'suivi','ajustements-mois':'mois'}.get(resource)
             if resource in ('configuration','acces'):
                 tab = 'acces'
@@ -606,6 +607,40 @@ class H(BaseHTTPRequestHandler):
             c.execute("UPDATE parametres_scolaires SET actif=0 WHERE id=?", (config_id,))
             return s.out(200, {'ok': 1})
 
+        # Montants attendus de cantine : independants des jours et des paiements encaisses.
+        if p and p[0] == 'cantine-montants':
+            autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
+            if len(p) == 1 and m == 'GET':
+                return s.out(200, [dict(x) for x in c.execute('SELECT code,mois,annee,montant FROM cantine_montants ORDER BY annee,mois,code').fetchall()])
+            if len(p) == 2 and p[1] == 'import' and m == 'POST':
+                lignes = b.get('lignes') if isinstance(b, dict) else None
+                if not isinstance(lignes, list) or not lignes or len(lignes) > 5000:
+                    raise ValueError('Fichier vide ou supérieur à 5000 montants')
+                from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+                prepares=[]; vus=set()
+                for n, ligne in enumerate(lignes,1):
+                    try:
+                        code=str(ligne['code']).strip(); mois=str(ligne['mois']).strip(); annee=int(ligne['annee'])
+                        raw_montant=ligne.get('montant')
+                        montant=None if raw_montant in (None,'') else Decimal(str(raw_montant).replace(',','.'))
+                        if not code or mois not in autorises or not 2000<=annee<=2100 or (montant is not None and (not montant.is_finite() or montant<0 or montant>10000000)): raise ValueError()
+                        if montant is not None: montant=float(montant.quantize(Decimal('0.01'),rounding=ROUND_HALF_UP))
+                    except (KeyError,ValueError,TypeError,InvalidOperation):
+                        raise ValueError(f'Ligne {n} invalide')
+                    key=(code,annee,mois)
+                    if key in vus: raise ValueError(f'Doublon dans le fichier : {code} {mois} {annee}')
+                    vus.add(key); prepares.append((code,mois,annee,montant))
+                codes={x['code'] for x in c.execute('SELECT code FROM familles').fetchall()}
+                for code,mois,annee,montant in prepares:
+                    if code not in codes: raise ValueError('Famille inconnue : '+code)
+                for code,mois,annee,montant in prepares:
+                    if montant is None:
+                        c.execute('DELETE FROM cantine_montants WHERE code=? AND annee=? AND mois=?',(code,annee,mois))
+                    else:
+                        c.execute("INSERT INTO cantine_montants(code,mois,annee,montant) VALUES(?,?,?,?) ON CONFLICT(code,annee,mois) DO UPDATE SET montant=EXCLUDED.montant",(code,mois,annee,montant))
+                return s.out(200, {'ok':1,'importes':len(prepares)})
+            return s.out(404, {'error':'introuvable'})
+
         # Paiements de cantine : stockage et historique totalement independants de la scolarite.
         if p and p[0] == 'cantine-paiements':
             autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
@@ -723,6 +758,7 @@ class H(BaseHTTPRequestHandler):
                 c.execute('DELETE FROM paiements WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM ajustements_mois WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM cantine_paiements WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
+                c.execute('DELETE FROM cantine_montants WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM payeurs WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute("UPDATE eleves SET famille='' WHERE famille=(SELECT code FROM familles WHERE id=?)", (i,))
             c.execute(f'DELETE FROM {t} WHERE id=?', (i,)); return s.out(200, {'ok': 1})
