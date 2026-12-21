@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS acces(id SERIAL PRIMARY KEY,login TEXT UNIQUE NOT NUL
 CREATE TABLE IF NOT EXISTS eleves(id SERIAL PRIMARY KEY,nom TEXT,prenom TEXT,classe TEXT,classe_prec TEXT,annee INT,redouble INT DEFAULT 0,famille TEXT,actif INT DEFAULT 1,options JSONB DEFAULT '{}'::jsonb);
 CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, actif INT DEFAULT 1, tarif DOUBLE PRECISION DEFAULT 0, periodicite TEXT DEFAULT 'mois', nb_jours INT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS cantine_jours(id SERIAL PRIMARY KEY, eleve_id INT, famille TEXT NOT NULL, mois TEXT NOT NULL, jours INT DEFAULT 0, commentaire TEXT);
-CREATE TABLE IF NOT EXISTS ajustements_mois(id SERIAL PRIMARY KEY, code TEXT NOT NULL, annee INT NOT NULL, mois TEXT NOT NULL, montant DOUBLE PRECISION, commentaire TEXT DEFAULT '', UNIQUE(code,annee,mois));"""
+CREATE TABLE IF NOT EXISTS ajustements_mois(id SERIAL PRIMARY KEY, code TEXT NOT NULL, annee INT NOT NULL, mois TEXT NOT NULL, montant DOUBLE PRECISION, commentaire TEXT DEFAULT '', UNIQUE(code,annee,mois));
+CREATE TABLE IF NOT EXISTS cantine_paiements(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, date_paiement DATE, mode TEXT DEFAULT '', commentaire TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW());"""
 SES = {}
 
 
@@ -552,6 +553,80 @@ class H(BaseHTTPRequestHandler):
             c.execute("UPDATE parametres_scolaires SET actif=0 WHERE id=?", (config_id,))
             return s.out(200, {'ok': 1})
 
+        # Paiements de cantine : stockage et historique totalement independants de la scolarite.
+        if p and p[0] == 'cantine-paiements':
+            autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
+            if len(p) == 1 and m == 'GET':
+                return s.out(200, [dict(x) for x in c.execute(
+                    'SELECT id,code,mois,annee,montant,TO_CHAR(date_paiement,$$YYYY-MM-DD$$) AS date_paiement,mode,commentaire FROM cantine_paiements ORDER BY annee,mois,code,id'
+                ).fetchall()])
+            if len(p) == 2 and p[1] == 'import' and m == 'POST':
+                lignes = b.get('lignes') if isinstance(b, dict) else None
+                if not isinstance(lignes, list) or not lignes or len(lignes) > 5000:
+                    raise ValueError('Fichier vide ou supérieur à 5000 lignes')
+                from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+                prepares = []
+                for n, ligne in enumerate(lignes, 1):
+                    try:
+                        code = str(ligne['code']).strip()
+                        mois = str(ligne['mois']).strip()
+                        annee = int(ligne['annee'])
+                        montant = Decimal(str(ligne['montant']).replace(',', '.'))
+                        if not code or mois not in autorises or not 2000 <= annee <= 2100 or not montant.is_finite() or montant <= 0 or montant > 10000000:
+                            raise ValueError()
+                        montant = float(montant.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+                    except (KeyError, ValueError, TypeError, InvalidOperation):
+                        raise ValueError(f'Ligne {n} invalide')
+                    prepares.append((code, mois, annee, montant, str(ligne.get('commentaire') or '')[:500]))
+                codes = {r['code'] for r in c.execute('SELECT code FROM familles').fetchall()}
+                for code, mois, annee, montant, commentaire in prepares:
+                    if code not in codes:
+                        raise ValueError('Famille inconnue : ' + code)
+                for code, mois, annee, montant, commentaire in prepares:
+                    c.execute('INSERT INTO cantine_paiements(code,mois,annee,montant,commentaire) VALUES(?,?,?,?,?)',
+                              (code,mois,annee,montant,commentaire))
+                return s.out(200, {'ok':1,'importes':len(prepares)})
+            if len(p) == 1 and m == 'POST':
+                lignes = b if isinstance(b, list) else [b]
+                if not lignes or len(lignes) > 5000: raise ValueError('Paiement invalide')
+                for ligne in lignes:
+                    code = str(ligne.get('code') or '').strip()
+                    mois = str(ligne.get('mois') or '').strip()
+                    try:
+                        annee = int(ligne.get('annee'))
+                        montant = round(float(str(ligne.get('montant')).replace(',', '.')), 2)
+                    except (TypeError, ValueError):
+                        raise ValueError('Année ou montant invalide')
+                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone(): raise ValueError('Famille inconnue')
+                    if mois not in autorises or not 2000 <= annee <= 2100: raise ValueError('Mois ou année invalide')
+                    if not __import__('math').isfinite(montant) or montant <= 0 or montant > 10000000: raise ValueError('Le paiement doit être supérieur à 0')
+                    date_paiement = ligne.get('date_paiement') or None
+                    if date_paiement and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date_paiement)): raise ValueError('Date invalide')
+                    c.execute('INSERT INTO cantine_paiements(code,mois,annee,montant,date_paiement,mode,commentaire) VALUES(?,?,?,?,?,?,?)',
+                              (code,mois,annee,montant,date_paiement,str(ligne.get('mode') or '')[:80],str(ligne.get('commentaire') or '')[:500]))
+                return s.out(200, {'ok':1,'crees':len(lignes)})
+            if len(p) == 2:
+                try: pid = int(p[1])
+                except ValueError: raise ValueError('Identifiant invalide')
+                if m == 'PUT':
+                    old = c.execute('SELECT id FROM cantine_paiements WHERE id=?',(pid,)).fetchone()
+                    if not old: return s.out(404, {'error':'Paiement introuvable'})
+                    code = str(b.get('code') or '').strip()
+                    mois = str(b.get('mois') or '').strip()
+                    try:
+                        annee = int(b.get('annee')); montant = round(float(str(b.get('montant')).replace(',', '.')),2)
+                    except (TypeError,ValueError): raise ValueError('Année ou montant invalide')
+                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone(): raise ValueError('Famille inconnue')
+                    if mois not in autorises or not 2000 <= annee <= 2100 or not __import__('math').isfinite(montant) or montant <= 0: raise ValueError('Mois, année ou montant invalide')
+                    date_paiement = b.get('date_paiement') or None
+                    if date_paiement and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date_paiement)): raise ValueError('Date invalide')
+                    c.execute('UPDATE cantine_paiements SET code=?,mois=?,annee=?,montant=?,date_paiement=?,mode=?,commentaire=? WHERE id=?',
+                              (code,mois,annee,montant,date_paiement,str(b.get('mode') or '')[:80],str(b.get('commentaire') or '')[:500],pid))
+                    return s.out(200, {'ok':1})
+                if m == 'DELETE':
+                    c.execute('DELETE FROM cantine_paiements WHERE id=?',(pid,))
+                    return s.out(200, {'ok':1})
+            return s.out(404, {'error':'introuvable'})
         t = p[0]
         if t not in COLS: return s.out(404, {'error': 'introuvable'})
         if m == 'GET':
@@ -594,6 +669,7 @@ class H(BaseHTTPRequestHandler):
                 c.execute('DELETE FROM cantine_jours WHERE famille=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM paiements WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM ajustements_mois WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
+                c.execute('DELETE FROM cantine_paiements WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute('DELETE FROM payeurs WHERE code=(SELECT code FROM familles WHERE id=?)', (i,))
                 c.execute("UPDATE eleves SET famille='' WHERE famille=(SELECT code FROM familles WHERE id=?)", (i,))
             c.execute(f'DELETE FROM {t} WHERE id=?', (i,)); return s.out(200, {'ok': 1})
