@@ -288,7 +288,7 @@ function ouvres(y,mi){let n=0;const N=new Date(y,mi+1,0).getDate();for(let d=1;d
 function adjE(a,key){return CJ.filter(r=>r.mois===key&&r.eleve_id&&r.eleve_id==a.id).reduce((s,r)=>s+(Number(r.jours)||0),0)}
 function adjF(code,key){return CJ.filter(r=>r.mois===key&&!r.eleve_id&&r.famille===code).reduce((s,r)=>s+(Number(r.jours)||0),0)}
 function baseJours(o,m){if(o.periodicite==='ouvres')return ouvres(m.y,m.mi);return o.periodicite==='jour'?(Number(o.nb_jours)||0):1}
-function joursOpt(o,a,m){let d=baseJours(o,m);if(o.periodicite!=='mois'&&estCantine(o))d+=adjE(a,m.key)+adjF(a.famille,m.key);return d}
+function joursOpt(o,a,m){return baseJours(o,m)}
 function coutOpt(o,a,m){return(Number(o.tarif)||0)*Math.max(0,joursOpt(o,a,m))}
 const modeTxt=o=>o.periodicite==='ouvres'?'par jour · lundi–jeudi (vendredi et week-ends exclus)':o.periodicite==='jour'?`par jour · ${Number(o.nb_jours)||0} jours par mois`:'par mois';
 function montantCantineFamille(code,m,calcule){return calcule}
