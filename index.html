@@ -306,11 +306,16 @@ function cRows(){
 }
 function cantine(){const c=cantineGroups(''),M=c?c.M:[],nk=c?c.L.reduce((z,g)=>z+g.kids.length,0):0,tp=c?c.L.reduce((z,g)=>z+g.annuel,0):0;return`<div class="ph"><div><h1>Cantine</h1><p>Année scolaire <b>${YM} - ${YM+1}</b> · septembre à juillet · jours et montants par mois</p></div><div class="tb" style="margin:0"><label>Année scolaire <input type="number" value="${YM}" min="2000" max="2100" style="width:110px" onchange="YM=Number(this.value)||me.annee;render()"></label><button class="b" onclick="exportCantine()">${ic('dl')}Exporter</button><button class="b" onclick="modeleCantine()">${ic('dl')}Modèle CSV</button><button class="b" onclick="importCantineMasse()">${ic('up')}Importer en masse</button></div></div>${c?`<div class="kp"><div><small>Familles concernées</small><b>${c.L.length}</b></div><div><small>Enfants à la cantine</small><b>${nk}</b></div><div><small>Total année scolaire</small><b>${eur(tp)}</b><em>montants attendus de cantine</em></div><div><small>Tarif</small><b>${eur(Number(c.o.tarif)||0)}</b><em>${modeTxt(c.o)}</em></div></div>`:''}<div class="card"><div class="tb"><div class="sr">${ic('search')}<input placeholder="Rechercher une famille ou un enfant…" value="${E(q)}" oninput="q=this.value;$('#lst').innerHTML=cRows()"></div></div><div id="lst">${cRows()}</div></div><div class="card" style="margin-top:16px"><h2>Historique des paiements reçus</h2><div id="cantineHistory">${historiqueCantine()}</div></div>`}
 
-function payesCantine(code,m){const ancien=P.filter(p=>p.code===code&&p.mois===MOIS_CAL[m.mi]&&Number(p.annee)===m.y&&String(p.commentaire||'').startsWith('[Cantine]')&&Number(p.montant)>0).reduce((s,p)=>s+Number(p.montant),0);const importe=CP.filter(p=>p.code===code&&p.mois===MOIS_CAL[m.mi]&&Number(p.annee)===m.y&&Number(p.montant)>0).reduce((s,p)=>s+Number(p.montant),0);return ancien+importe}
+function payesCantine(code,m){const ancien=P.filter(p=>p.code===code&&p.mois===MOIS_CAL[m.mi]&&Number(p.annee)===m.y&&String(p.commentaire||'').startsWith('[Cantine]')&&Number(p.montant)>0).reduce((s,p)=>s+Number(p.montant),0);const importe=CP.filter(p=>p.code===code&&p.mois===MOIS_CAL[m.mi]&&Number(p.annee)===m.y&&!p.annule&&Number(p.montant)>0).reduce((s,p)=>s+Number(p.montant),0);return ancien+importe}
 function payerCantine(code,key){const g=cantineGroups('').L.find(x=>x.f.code===code),m=moisAnnee().find(x=>x.key===key);if(!g||!m)return;const i=moisOpt(cantineOpt()).findIndex(x=>x.key===key);if(i<0)return;const attendu=g.ms[i].montant,rec=payesCantine(code,m),reste=Math.max(0,attendu-rec),d=$('#dlg');d.classList.remove('wide');d.innerHTML=`<form><h2>Paiement cantine</h2><p>${E(g.f.nom)} · ${m.label} ${m.y}</p><p>Attendu : <b>${eur(attendu)}</b> · Déjà reçu : <b>${eur(rec)}</b> · Reste : <b>${eur(reste)}</b></p><label>Montant payé (€)<input name="montant" type="number" min="0.01" step="0.01" required value="${Math.round(reste*100)/100}"></label><label>Commentaire (facultatif)<input name="commentaire" placeholder="Ex. chèque, virement"></label><p class="err" id="pcerr"></p><div class="bt"><button type="button" class="b" onclick="dlg.close()">Annuler</button><button class="pri">Enregistrer</button></div></form>`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button.pri');b.disabled=true;try{await api('POST','cantine-paiements',{code,mois:MOIS_CAL[m.mi],annee:m.y,montant:Number(f.elements.montant.value),commentaire:f.elements.commentaire.value});d.close();await reload();toast('Paiement cantine enregistré')}catch(x){$('#pcerr').textContent=x.message;b.disabled=false}};d.showModal()}
- function historiqueCantine(){
+function historiqueCantine(){
   if(!CP.length)return '<p>Aucun paiement enregistré.</p>';
-  return `<div style="overflow-x:auto"><table><thead><tr><th>Famille</th><th>Mois</th><th>Année</th><th>Date</th><th>Montant reçu</th><th>Commentaire</th><th>Actions</th></tr></thead><tbody>${[...CP].sort((a,b)=>b.id-a.id).map(p=>`<tr><td>${E(p.code)}</td><td>${E(p.mois)}</td><td>${p.annee}</td><td>${E(p.date_paiement||'')}</td><td><b>${eur(Number(p.montant))}</b></td><td>${E(p.commentaire||'')}</td><td><button class="b" onclick="modifierPaiementCantine(${p.id})">Modifier</button> <button class="b" onclick="supprimerPaiementCantine(${p.id})">Supprimer</button></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div style="overflow-x:auto"><table><thead><tr><th>Famille</th><th>Mois</th><th>Année</th><th>Date</th><th>Montant</th><th>Commentaire</th><th>Statut</th><th>Actions</th></tr></thead><tbody>${[...CP].sort((a,b)=>b.id-a.id).map(p=>`<tr>
+  <td>${E(p.code)}</td><td>${E(p.mois)}</td><td>${p.annee}</td><td>${E(p.date_paiement||'')}</td>
+  <td><b>${eur(Number(p.montant))}</b></td><td>${E(p.commentaire||'')}</td>
+  <td style="${p.annule?'color:#dc2626;font-weight:bold':'color:#15803d;font-weight:bold'}">${p.annule?'ANNULÉ':'PAYÉ'}${p.annule?`<br><small>${E(p.annule_le||'')}<br>${E(p.motif_annulation||'')}</small>`:''}</td>
+  <td>${p.annule?'':`<button class="b" onclick="modifierPaiementCantine(${p.id})">Modifier</button> <button class="b" onclick="annulerPaiementCantine(${p.id})">Annuler</button>`}</td>
+  </tr>`).join('')}</tbody></table></div>`;
 }
  function modifierPaiementCantine(id){
   const p=CP.find(x=>Number(x.id)===Number(id));
@@ -336,9 +341,19 @@ function payerCantine(code,key){const g=cantineGroups('').L.find(x=>x.f.code===c
   };
   d.showModal();
 }
-function supprimerPaiementCantine(id){
-  if(!confirm('Supprimer définitivement ce paiement ?'))return;
-  api('DELETE','cantine-paiements/'+id).then(async()=>{await reload();toast('Paiement supprimé')}).catch(x=>toast(x.message));
+async function annulerPaiementCantine(id){
+  const p=CP.find(x=>Number(x.id)===Number(id));
+  if(!p)return toast('Paiement introuvable');
+  const motif=prompt('Indique le motif de l’annulation :');
+  if(motif===null)return;
+  if(!confirm('Confirmer l’annulation de ce paiement ?'))return;
+  try{
+    await api('POST','cantine-paiements/'+id+'/annuler',{motif});
+    await reload();
+    toast('Paiement annulé et conservé dans l’historique');
+  }catch(x){
+    toast(x.message);
+  }
 }
 function defilerCantine(sens){const el=$('#cantineScroll');if(el)el.scrollBy({left:sens*500,behavior:'smooth'})}
 function exportCantine(){const c=cantineGroups('');if(!c)return;const rows=[['Code','Nom','Prénom du père',...c.M.flatMap(m=>[abbrCantine(m)+'-'+String(m.y).slice(-2)+' jours',abbrCantine(m)+'-'+String(m.y).slice(-2)+' montant']),'Total jours','Total annuel']];c.L.forEach(g=>rows.push([g.f.code,g.f.nom||'',g.f.pere||'',...g.ms.flatMap(v=>[v.jours,v.montant]),g.jours,g.annuel]));csv('cantine_'+YM+'-'+(YM+1)+'.csv',rows)}
