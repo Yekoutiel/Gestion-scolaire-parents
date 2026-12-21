@@ -417,12 +417,17 @@ class H(BaseHTTPRequestHandler):
             resource = p[0] if p else ''
             tab = {'familles':'fam','payeurs':'fam','eleves':'eleves','cantine_jours':'cantine','cantine-paiements':'cantine','cantine-montants':'cantine',
                    'paiements':'suivi','import-paiements':'suivi','ajustements-mois':'mois'}.get(resource)
-            if resource in ('configuration','acces'):
+            if resource == 'acces':
                 tab = 'acces'
+            elif resource == 'configuration' and m != 'GET':
+                tab = 'acces'
+
             if tab:
                 level = rights.get(tab, 'none')
-                if level == 'none': return s.out(403, {'error':'Vous n’avez pas accès à cet onglet'})
-                if m != 'GET' and level != 'edit': return s.out(403, {'error':'Accès en lecture seule : modification interdite'})
+                if level == 'none':
+                    return s.out(403, {'error':'Vous n’avez pas accès à cet onglet'})
+                if m != 'GET' and level != 'edit':
+                    return s.out(403, {'error':'Accès en lecture seule : modification interdite'})
         if p == ['import-paiements'] and m == 'POST':
             if not isinstance(b, dict) or not isinstance(b.get('lignes'), list):
                 raise ValueError('Liste de paiements invalide')
