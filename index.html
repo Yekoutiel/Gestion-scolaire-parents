@@ -147,7 +147,7 @@ function edP(id,code,back){const v=P.find(p=>p.id==id)||{code:code||'',mois:mois
  const fm=$('#dlg').querySelector('form'),upd=()=>{const el=$('#n1info'),on=fm.elements.mois.value==='N-1';el.parentNode.style.display=on?'':'none';if(on)el.innerHTML=n1Info(fm.elements.code.value,fm.elements.montant.value,id)};
  ['code','mois','montant'].forEach(k=>{fm.elements[k].addEventListener('input',upd);fm.elements[k].addEventListener('change',upd)});upd()}
 async function del(t,id,msg){if(confirm(msg)){try{await api('DELETE',t+'/'+id);await reload();toast('Supprimé')}catch(x){alert(x.message)}}}
-function modeleMois(){csv('modele_paiements_mois.csv',[['Année scolaire', 'Code','Nom','SEPT','OCT','NOV','DEC','JANV','FEV','MARS','AVRIL','MAI','JUIN','JUILLET','AOUT','Mensualité attendue'],...F.map(f=>[`${YM} - ${YM+1}`,f.code,f.nom,...Array(12).fill(''),Math.round(mensualite(f))])])}
+function modeleMois(){csv('modele_paiements_mois.csv',[['Année scolaire', 'Code','Nom','SEPT','OCT','NOV','DEC','JANV','FEV','MARS','AVRIL','MAI','JUIN','JUILLET','AOUT','Mensualité attendue'],...F.map(f=>[`${YM} - ${YM+1}`,f.code,f.nom,...Array(12).fill(''),Math.round(mensualite(f)*100)/100])])}
 
 function payerMasse(){
  const d=$('#dlg');
