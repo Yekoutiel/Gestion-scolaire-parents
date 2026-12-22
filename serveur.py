@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS parametres_scolaires(id SERIAL PRIMARY KEY, type TEXT
 CREATE TABLE IF NOT EXISTS cantine_jours(id SERIAL PRIMARY KEY, eleve_id INT, famille TEXT NOT NULL, mois TEXT NOT NULL, jours INT DEFAULT 0, commentaire TEXT);
 CREATE TABLE IF NOT EXISTS ajustements_mois(id SERIAL PRIMARY KEY, code TEXT NOT NULL, annee INT NOT NULL, mois TEXT NOT NULL, montant DOUBLE PRECISION, commentaire TEXT DEFAULT '', UNIQUE(code,annee,mois));
 CREATE TABLE IF NOT EXISTS cantine_paiements(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, date_paiement DATE, mode TEXT DEFAULT '', commentaire TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW(), annule BOOLEAN NOT NULL DEFAULT FALSE, annule_le TIMESTAMPTZ, motif_annulation TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS cantine_montants(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION NOT NULL, UNIQUE(code,annee,mois));"""
+CREATE TABLE IF NOT EXISTS cantine_montants(id SERIAL PRIMARY KEY, code TEXT NOT NULL, mois TEXT NOT NULL, annee INT NOT NULL, montant DOUBLE PRECISION, UNIQUE(code,annee,mois));"""
 SES = {}
 
 
@@ -231,6 +231,8 @@ def _config_jours(value, periodicite):
 def init():
     c = db(); c.execute(SCH)
 
+    c.execute("ALTER TABLE cantine_montants ALTER COLUMN montant DROP NOT NULL")
+    c.execute("ALTER TABLE cantine_montants ADD COLUMN IF NOT EXISTS commentaire TEXT DEFAULT ''")
     c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule BOOLEAN NOT NULL DEFAULT FALSE")
     c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS annule_le TIMESTAMPTZ")
     c.execute("ALTER TABLE cantine_paiements ADD COLUMN IF NOT EXISTS motif_annulation TEXT DEFAULT ''")
@@ -626,7 +628,22 @@ class H(BaseHTTPRequestHandler):
         if p and p[0] == 'cantine-montants':
             autorises = {'Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'}
             if len(p) == 1 and m == 'GET':
-                return s.out(200, [dict(x) for x in c.execute('SELECT code,mois,annee,montant FROM cantine_montants ORDER BY annee,mois,code').fetchall()])
+                return s.out(200, [dict(x) for x in c.execute('SELECT code,mois,annee,montant,commentaire FROM cantine_montants ORDER BY annee,mois,code').fetchall()])
+            if len(p) == 2 and p[1] in ('commentaire','commentaires-import') and m == 'POST':
+                lignes = b.get('lignes') if p[1] == 'commentaires-import' else [b]
+                if not isinstance(lignes,list) or not lignes or len(lignes)>5000: raise ValueError('Liste invalide')
+                for item in lignes:
+                    code=str(item.get('code') or '').strip(); mois=str(item.get('mois') or '').strip()
+                    annee=int(item.get('annee')); commentaire=str(item.get('commentaire') or '')[:1000]
+                    if not 2000<=annee<=2100 or mois not in {'Commentaire annuel','Septembre','Octobre','Novembre','Décembre','Janvier','Février','Mars','Avril','Mai','Juin','Juillet'}: raise ValueError('Mois ou année invalide')
+                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone(): raise ValueError('Famille inconnue')
+                    montant=item.get('montant')
+                    if montant not in (None,''):
+                        montant=float(montant)
+                        if not __import__('math').isfinite(montant) or not 0<=montant<=10000000: raise ValueError('Montant invalide')
+                    else: montant=None
+                    c.execute("INSERT INTO cantine_montants(code,mois,annee,montant,commentaire) VALUES(?,?,?,?,?) ON CONFLICT(code,annee,mois) DO UPDATE SET montant=EXCLUDED.montant,commentaire=EXCLUDED.commentaire",(code,mois,annee,montant,commentaire))
+                return s.out(200,{'ok':1})
             if len(p) == 2 and p[1] == 'import' and m == 'POST':
                 lignes = b.get('lignes') if isinstance(b, dict) else None
                 if not isinstance(lignes, list) or not lignes or len(lignes) > 5000:
@@ -663,6 +680,21 @@ class H(BaseHTTPRequestHandler):
                 return s.out(200, [dict(x) for x in c.execute(
                     'SELECT id,code,mois,annee,montant,TO_CHAR(date_paiement,$$YYYY-MM-DD$$) AS date_paiement,mode,commentaire,annule,TO_CHAR(annule_le,$$YYYY-MM-DD HH24:MI$$) AS annule_le,motif_annulation FROM cantine_paiements ORDER BY annee,mois,code,id'
                 ).fetchall()])
+            if len(p)==2 and p[1]=='remplacer' and m=='POST':
+                lignes=b.get('lignes') if isinstance(b,dict) else None
+                if not isinstance(lignes,list) or not lignes or len(lignes)>5000: raise ValueError('Liste invalide')
+                vus=set(); prepared=[]
+                for item in lignes:
+                    code=str(item.get('code') or '').strip(); mois=str(item.get('mois') or '').strip(); annee=int(item.get('annee')); montant=float(item.get('montant'))
+                    if (code,mois,annee) in vus: raise ValueError('Doublon CSV')
+                    vus.add((code,mois,annee))
+                    if mois not in autorises or not 2000<=annee<=2100 or not __import__('math').isfinite(montant) or not 0<=montant<=10000000: raise ValueError('Ligne invalide')
+                    if not c.execute('SELECT 1 FROM familles WHERE code=?',(code,)).fetchone(): raise ValueError('Famille inconnue')
+                    prepared.append((code,mois,annee,round(montant,2)))
+                for code,mois,annee,montant in prepared:
+                    c.execute("UPDATE cantine_paiements SET annule=TRUE,annule_le=NOW(),motif_annulation='Remplacé par import CSV' WHERE code=? AND mois=? AND annee=? AND commentaire='Import CSV cantine' AND annule=FALSE",(code,mois,annee))
+                    if montant>0: c.execute("INSERT INTO cantine_paiements(code,mois,annee,montant,commentaire) VALUES(?,?,?,?,'Import CSV cantine')",(code,mois,annee,montant))
+                return s.out(200,{'ok':1,'importes':len(prepared)})
             if len(p) == 2 and p[1] == 'import' and m == 'POST':
                 lignes = b.get('lignes') if isinstance(b, dict) else None
                 if not isinstance(lignes, list) or not lignes or len(lignes) > 5000:
