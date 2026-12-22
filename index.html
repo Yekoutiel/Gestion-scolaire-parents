@@ -378,9 +378,7 @@ function joursOpt(o,a,m){
 }
 
 function totalCantineEleve(o,a){
-  return moisOpt(o).reduce((total,m)=>
-    total + (Number(o.tarif)||0)*joursOpt(o,a,m)
-  ,0);
+  return Math.round((Number(o.tarif)||0)*145*100)/100;
 }
 
 function coutOpt(o,a,m){
