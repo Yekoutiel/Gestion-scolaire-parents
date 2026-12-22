@@ -78,9 +78,20 @@ function form(title,fields,v,save,hint){const d=$('#dlg');d.classList.remove('wi
  d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{d.dataset.keep='';await save(Object.fromEntries(new FormData(e.target)));if(!d.dataset.keep)d.close()}catch(x){$('#fe').textContent=x.message}};d.showModal()}
 const actifEleve=a=>a.actif===true||a.actif===1||a.actif==='1';
 function optsEleve(a){let o=a.options||{};if(typeof o==='string'){try{o=JSON.parse(o)}catch(e){o={}}}return o}
-function detailOptionsFamille(f){const eleves=S.filter(a=>a.famille===f.code&&actifEleve(a));return (CFG.options||[]).map(o=>{const ks=eleves.filter(a=>!!optsEleve(a)[o.cle]);const annuel=ks.reduce((s,a)=>s+moisOpt(o).reduce((t,m)=>t+coutOpt(o,a,m),0),0);const estCantine=String(o.nom||'').toLowerCase().includes('cantine');const recu=estCantine?moisOpt(cantineOpt()).reduce((s,m)=>s+payesCantine(f.code,m),0):0;return{nom:o.nom,nb:ks.length,mensuel:annuel/12,annuel,recu,reste:Math.max(0,annuel-recu)}}).filter(o=>o.nb>0)}
-function coutOptionsMensuel(f){return detailOptionsFamille(f).reduce((sum,o)=>sum+o.mensuel,0)}
-const tot=f=>(Number(f.total_annuel)||0)+coutOptionsMensuel(f)*12, mensualite=f=>tot(f)/12, paye=f=>P.filter(p=>p.code==f.code&&p.mois!=='N-1'&&anneeScolairePaiement(p)===Number(YM)&&Number(p.montant)>0).reduce((s,p)=>s+(Number(p.montant)||0),0);
+function detailOptionsFamille(f){const eleves=S.filter(a=>a.famille===f.code&&actifEleve(a));return (CFG.options||[]).map(o=>{const ks=eleves.filter(a=>!!optsEleve(a)[o.cle]);const annuel=ks.reduce((s,a)=>s+moisOpt(o).reduce((t,m)=>t+coutOpt(o,a,m),0),0);const estCantine=String(o.nom||'').toLowerCase().includes('cantine');const recu=estCantine?moisOpt(cantineOpt()).reduce((s,m)=>s+payesCantine(f.code,m),0):0;return{nom:o.nom,nb:ks.length,mensuel:annuel/(estCantine?11:12),annuel,recu,reste:Math.max(0,annuel-recu)}}).filter(o=>o.nb>0)}
+function coutOptionsMensuel(f){
+  return detailOptionsFamille(f)
+    .reduce((sum,o)=>sum+o.annuel,0)/12;
+}
+const tot=f=>(Number(f.total_annuel)||0)+coutOptionsMensuel(f)*12, mensualite=f=>{
+  const totalCantine = detailOptionsFamille(f)
+    .filter(o=>/cantine/i.test(o.nom))
+    .reduce((s,o)=>s+o.annuel,0);
+
+  const autresFrais = tot(f)-totalCantine;
+
+  return autresFrais/12 + totalCantine/11;
+}, paye=f=>P.filter(p=>p.code==f.code&&p.mois!=='N-1'&&anneeScolairePaiement(p)===Number(YM)&&Number(p.montant)>0).reduce((s,p)=>s+(Number(p.montant)||0),0);
 const payeN1=f=>P.filter(p=>p.code==f.code&&p.mois==='N-1').reduce((s,p)=>s+(Number(p.montant)||0),0);
 const n1Etat=f=>{const reporte=P.filter(p=>p.code===f.code&&p.mois!=='N-1'&&Number(p.montant)<0&&anneeScolairePaiement(p)===Number(YM)-1).reduce((s,p)=>s+Math.abs(Number(p.montant)||0),0),d=(Number(f.dette_n1)||0)+reporte,pp=payeN1(f),r=d-pp;return{dette:d,paye:pp,reste:Math.max(0,r),avoir:Math.max(0,-r)}};
 const restant=f=>Math.max(0,tot(f)-paye(f)+n1Etat(f).reste-n1Etat(f).avoir);
@@ -89,7 +100,7 @@ function n1Info(code,montant,excludeId){const f=F.find(x=>x.code==code);if(!f)re
 const st=f=>{const r=restant(f),p=paye(f),n=n1Etat(f);return r<=0.009&&tot(f)+n.dette>0?['Soldé','ok']:p<=0.009&&n.paye<=0.009?['Aucun paiement','ko']:['En cours','mid']};
 const payeMois=(f,m,y)=>P.filter(p=>p.code==f.code&&p.mois==m&&Number(p.annee||new Date().getFullYear())===Number(y)&&Number(p.montant)>0).reduce((s,p)=>s+(Number(p.montant)||0),0);
  const detteMois=(f,m,y)=>P.filter(p=>p.code==f.code&&p.mois==m&&Number(p.annee||new Date().getFullYear())===Number(y)&&Number(p.montant)<0).reduce((s,p)=>s+Math.abs(Number(p.montant)||0),0);
-const resteMois=(f,m,y)=>mensualite(f)-payeMois(f,m,y);
+const resteMois=(f,m,y)=>montantMois(f,m,y)-payeMois(f,m,y);
 const ini=a=>((a.prenom||'')[0]||'')+((a.nom||'')[0]||'')||(a.login||'?')[0];
 const NAV=[['dash','Tableau de bord','grid'],['fam','Familles','users'],['eleves','Élèves','user'],['cantine','Cantine','users'],['historiqueCantine','Historique paiements Cantine','card'],['suivi','Paiements','card'],['mois','Affichage des mois','grid'],['acces','Accès','key']],TIT={dash:'Tableau de bord',fam:'Familles',suivi:'Paiements',eleves:'Élèves',cantine:'Cantine',historiqueCantine:'Historique des paiements reçus',mois:'Affichage des mois',acces:'Accès'};
 function render(){const nav=NAV;
@@ -186,7 +197,23 @@ function edP(id,code,back){
 }
 async function del(t,id,msg){if(confirm(msg)){try{await api('DELETE',t+'/'+id);await reload();toast('Supprimé')}catch(x){alert(x.message)}}}
 function ajustementMois(f,m,y){return AJ.find(a=>a.code===f.code&&a.mois===m&&Number(a.annee)===Number(y))||{}}
-function montantMois(f,m,y){const a=ajustementMois(f,m,y);return a.montant!==null&&a.montant!==undefined&&a.montant!==''?Number(a.montant):mensualite(f)}
+function montantMois(f,m,y){
+  const a=ajustementMois(f,m,y);
+
+  if(a.montant!==null && a.montant!==undefined && a.montant!==''){
+    return Number(a.montant);
+  }
+
+  const totalCantine=detailOptionsFamille(f)
+    .filter(o=>/cantine/i.test(o.nom))
+    .reduce((s,o)=>s+o.annuel,0);
+
+  const autresFrais=tot(f)-totalCantine;
+
+  const moisCantine=m!=='Août' ? totalCantine/11 : 0;
+
+  return Math.round((autresFrais/12+moisCantine)*100)/100;
+}
 function modeleMois(){
  const abrevs=['sept','oct','nov','dec','janv','fevr','mars','avr','mai','juin','juil','aout'];
  const rows=[['Code famille','Famille','Prénom du père',...abrevs]];
@@ -288,8 +315,63 @@ function ouvres(y,mi){let n=0;const N=new Date(y,mi+1,0).getDate();for(let d=1;d
 function adjE(a,key){return CJ.filter(r=>r.mois===key&&r.eleve_id&&r.eleve_id==a.id).reduce((s,r)=>s+(Number(r.jours)||0),0)}
 function adjF(code,key){return CJ.filter(r=>r.mois===key&&!r.eleve_id&&r.famille===code).reduce((s,r)=>s+(Number(r.jours)||0),0)}
 function baseJours(o,m){if(o.periodicite==='ouvres'){const debut=m.mi>=8?m.y:m.y-1;const M=Array.from({length:11},(_,i)=>{const mi=(8+i)%12,y=mi>=8?debut:debut+1;return{key:y+'-'+String(mi+1).padStart(2,'0'),y,mi}});const total=M.reduce((s,x)=>s+ouvres(x.y,x.mi),0);let avant=0;for(const x of M){const n=ouvres(x.y,x.mi),jours=Math.round((avant+n)*145/total)-Math.round(avant*145/total);if(x.key===m.key)return jours;avant+=n}return 0}return o.periodicite==='jour'?(Number(o.nb_jours)||0):1}
-function joursOpt(o,a,m){return baseJours(o,m)}
-function coutOpt(o,a,m){return(Number(o.tarif)||0)*Math.max(0,joursOpt(o,a,m))}
+function joursOpt(o,a,m){
+  const base = baseJours(o,m);
+
+  if(!estCantine(o)) return base;
+
+  return Math.max(
+    0,
+    base + adjE(a,m.key) + adjF(a.famille,m.key)
+  );
+}
+
+function totalCantineEleve(o,a){
+  return moisOpt(o).reduce((total,m)=>
+    total + (Number(o.tarif)||0)*joursOpt(o,a,m)
+  ,0);
+}
+
+function coutOpt(o,a,m){
+  const tarif = Number(o.tarif)||0;
+
+  if(estCantine(o) && o.periodicite==='ouvres'){
+    const mois = moisOpt(o);
+    const index = mois.findIndex(x=>x.key===m.key);
+
+    if(index<0) return 0;
+
+    const totalCentimes = Math.round(
+      totalCantineEleve(o,a)*100
+    );
+
+    const debut = Math.round(index*totalCentimes/11);
+    const fin = Math.round((index+1)*totalCentimes/11);
+
+    return (fin-debut)/100;
+  }
+
+  return Math.round(
+    tarif*Math.max(0,joursOpt(o,a,m))*100
+  )/100;
+}
+
+function mensualiteCantine(f){
+  const o = cantineOpt();
+  if(!o) return 0;
+
+  const enfants = S.filter(a =>
+    a.famille === f.code &&
+    actifEleve(a) &&
+    optsEleve(a)[o.cle]
+  );
+
+  const total = enfants.reduce((s,a) =>
+    s + totalCantineEleve(o,a),0
+  );
+
+  return Math.round(total/11*100)/100;
+}
 const modeTxt=o=>o.periodicite==='ouvres'?'par jour · lundi–jeudi (vendredi et week-ends exclus)':o.periodicite==='jour'?`par jour · ${Number(o.nb_jours)||0} jours par mois`:'par mois';
 function montantCantineFamille(code,m,calcule){const a=CMT.find(x=>x.code===code&&x.mois===m.label&&Number(x.annee)===m.y);return a&&a.montant!==null?Number(a.montant):calcule}
 function cantineGroups(ql){const o=cantineOpt();if(!o)return null;ql=(ql||'').toLowerCase();const M=moisOpt(o);const L=F.map(f=>{const kids=S.filter(a=>a.famille===f.code&&actifEleve(a)&&optsEleve(a)[o.cle]).map(a=>({a,ms:M.map(m=>({jours:joursOpt(o,a,m),montant:coutOpt(o,a,m)}))}));const ms=M.map((m,i)=>{const jours=kids.reduce((z,k)=>z+k.ms[i].jours,0),calc=kids.reduce((z,k)=>z+k.ms[i].montant,0);return{jours,montant:montantCantineFamille(f.code,m,calc)}});return{f,kids,ms,jours:ms.reduce((z,x)=>z+x.jours,0),montant:ms.reduce((z,x)=>z+x.montant,0),annuel:ms.reduce((z,x)=>z+x.montant,0)}}).filter(g=>g.kids.length).filter(g=>!ql||(g.f.nom+' '+(g.f.pere||'')+' '+g.f.code+' '+g.kids.map(k=>(k.a.prenom||'')+' '+(k.a.nom||'')).join(' ')).toLowerCase().includes(ql));return{o,M,L}}
